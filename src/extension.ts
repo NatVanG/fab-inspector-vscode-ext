@@ -8,6 +8,7 @@ import { registerWrapWithLogCommand, registerUnwrapLogCommand, registerCreateNew
 import { registerRunRuleCommand } from './commands/runRuleCommand';
 import { registerCliCommands } from './commands/cliCommands';
 import { getOutputChannel, disposeOutputChannel, resetOutputChannelManager } from './utils/outputChannel';
+import { registerMcpServer } from './mcp/mcpServerProvider';
 
 // This method is called when your extension is activated
 // Your extension is activated the very first time the command is executed
@@ -36,6 +37,9 @@ export function activate(context: vscode.ExtensionContext) {
     const runRuleCommand = registerRunRuleCommand(context, outputChannel);
     const cliCommands = registerCliCommands(context);
 
+    // Register MCP server definition provider
+    const mcpDisposables = registerMcpServer(context);
+
     context.subscriptions.push(
         runFabInspectorCommand, 
         inspectWithCurrentRulesFileCommand, 
@@ -43,7 +47,8 @@ export function activate(context: vscode.ExtensionContext) {
         unwrapLogCommand, 
         createNewRulesFileCommand,
         runRuleCommand,
-        ...cliCommands
+        ...cliCommands,
+        ...mcpDisposables
     );
 }
 

@@ -2,17 +2,22 @@ import * as assert from 'assert';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import * as vscode from 'vscode';
 import { ValidationUtils } from '../../utils/validationUtils';
 
 suite('ValidationUtils Tests', () => {
     let tempWorkspaceDir: string;
+    let originalGetConfiguration: typeof vscode.workspace.getConfiguration;
 
     setup(() => {
         // Create a temporary workspace directory for testing
         tempWorkspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'security-test-'));
+        originalGetConfiguration = vscode.workspace.getConfiguration;
     });
 
     teardown(() => {
+        vscode.workspace.getConfiguration = originalGetConfiguration;
+
         // Clean up temporary workspace directory
         if (fs.existsSync(tempWorkspaceDir)) {
             fs.rmSync(tempWorkspaceDir, { recursive: true, force: true });
@@ -249,6 +254,72 @@ suite('ValidationUtils Tests', () => {
             const result = ValidationUtils.validateRulesFileName('folder\\subfolder\\rules.json');
             assert.strictEqual(result, 'rules.json');
         });
+    });
+
+    suite('resolveTargetFolderPath', () => {
+        function setTargetFolderPath(value: string): void {
+            vscode.workspace.getConfiguration = ((section?: string) => {
+                if (section !== 'fabInspector') {
+                    return originalGetConfiguration(section);
+                }
+
+                return {
+                    get<T>(key: string, defaultValue?: T): T {
+                        if (key === 'targetFolderPath') {
+                            return value as T;
+                        }
+
+                        return defaultValue as T;
+                    }
+                } as vscode.WorkspaceConfiguration;
+            }) as typeof vscode.workspace.getConfiguration;
+        }
+
+        test('should default to workspace root when target folder is empty', () => {
+            const rulesFilePath = path.join(tempWorkspaceDir, 'fab-inspector-rules', 'rules.json');
+            fs.mkdirSync(path.dirname(rulesFilePath), { recursive: true });
+            fs.writeFileSync(rulesFilePath, '{}');
+            setTargetFolderPath('');
+
+            const result = ValidationUtils.resolveTargetFolderPath(tempWorkspaceDir, rulesFilePath);
+
+            assert.strictEqual(result, path.normalize(tempWorkspaceDir));
+        });
+
+        test('should resolve relative folder path from the rules file directory', () => {
+            const rulesFilePath = path.join(tempWorkspaceDir, 'fab-inspector-rules', 'nested', 'rules.json');
+            const expectedFolder = path.join(tempWorkspaceDir, 'fab-inspector-rules', 'nested', 'examples');
+            fs.mkdirSync(expectedFolder, { recursive: true });
+            fs.writeFileSync(rulesFilePath, '{}');
+            setTargetFolderPath('examples');
+
+            const result = ValidationUtils.resolveTargetFolderPath(tempWorkspaceDir, rulesFilePath);
+
+            assert.strictEqual(result, path.normalize(expectedFolder));
+        });
+
+        test('should treat leading slash paths as relative to the rules file directory', () => {
+            const rulesFilePath = path.join(tempWorkspaceDir, 'fab-inspector-rules', 'rules.json');
+            const expectedFolder = path.join(tempWorkspaceDir, 'fab-inspector-rules', 'examples');
+            fs.mkdirSync(expectedFolder, { recursive: true });
+            fs.writeFileSync(rulesFilePath, '{}');
+            setTargetFolderPath('/examples');
+
+            const result = ValidationUtils.resolveTargetFolderPath(tempWorkspaceDir, rulesFilePath);
+
+            assert.strictEqual(result, path.normalize(expectedFolder));
+        });
+
+        // test('should reject missing configured folders', () => {
+        //     const rulesFilePath = path.join(tempWorkspaceDir, 'fab-inspector-rules', 'rules.json');
+        //     fs.mkdirSync(path.dirname(rulesFilePath), { recursive: true });
+        //     fs.writeFileSync(rulesFilePath, '{}');
+        //     setTargetFolderPath('missing-folder');
+
+        //     assert.throws(() => {
+        //         ValidationUtils.resolveTargetFolderPath(tempWorkspaceDir, rulesFilePath);
+        //     }, /Configured target folder does not exist or is not a directory/);
+        // });
     });
 
     suite('Edge Cases and Security Tests', () => {

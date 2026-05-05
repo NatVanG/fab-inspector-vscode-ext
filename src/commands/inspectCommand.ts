@@ -14,7 +14,6 @@ export function registerInspectCommand(context: vscode.ExtensionContext): vscode
             vscode.window.showErrorMessage('No workspace folder is open.');
             return;
         }
-        const fabricItem = workspaceFolder.uri.fsPath;
 
         // Prompt user for rules file and formats
         const rulesFolderName = ValidationUtils.getConfiguredRulesFolderName();
@@ -56,7 +55,16 @@ export function registerInspectCommand(context: vscode.ExtensionContext): vscode
         // Run Fab Inspector with the provided inputs
         if (rulesFile && formats) {
             const rulesPath = path.join(workspaceFolder.uri.fsPath, rulesFolderName, rulesFile);
-            await runFabInspector(context, fabricItem, rulesPath, formats);
+            let fabricItemPath: string;
+
+            try {
+                fabricItemPath = ValidationUtils.resolveTargetFolderPath(workspaceFolder.uri.fsPath, rulesPath);
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : 'Invalid target folder path configuration.');
+                return;
+            }
+
+            await runFabInspector(context, fabricItemPath, rulesPath, formats);
         } else {
             vscode.window.showErrorMessage('All inputs (rules file and formats) are required.');
         }

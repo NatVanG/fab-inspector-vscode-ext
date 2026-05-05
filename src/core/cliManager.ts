@@ -6,6 +6,7 @@ import * as https from 'https';
 import * as cp from 'child_process';
 import { getOutputChannel } from '../utils/outputChannel';
 import { ValidationUtils } from '../utils/validationUtils';
+import { cliDownloadedEvent } from '../utils/fileUtils';
 
 export class CliManager {
     private readonly extensionPath: string;
@@ -17,7 +18,7 @@ export class CliManager {
     constructor(extensionPath: string) {
         this.extensionPath = extensionPath;
         this.cliDirectory = path.join(extensionPath, 'bin');
-        this.cliExecutable = path.join(this.cliDirectory, 'PBIRInspectorCLI.exe');
+        this.cliExecutable = path.join(this.cliDirectory, 'fab-inspector.exe');
     }
 
     /**
@@ -55,10 +56,10 @@ export class CliManager {
         const safeVersion = ValidationUtils.validateCliVersion(version);
 
         if (safeVersion === 'latest') {
-            return 'https://github.com/NatVanG/PBI-InspectorV2/releases/latest/download/win-x64-CLI.zip';
+            return 'https://github.com/NatVanG/fab-inspector/releases/latest/download/win-x64-FabInspCLI.zip';
         }
         else {
-            return `https://github.com/NatVanG/PBI-InspectorV2/releases/download/${safeVersion}/win-x64-CLI.zip`;
+            return `https://github.com/NatVanG/fab-inspector/releases/download/${safeVersion}/win-x64-FabInspCLI.zip`;
         }
     }
 
@@ -313,6 +314,7 @@ export class CliManager {
                     progress.report({ increment: 10, message: "Complete!" });
 
                     vscode.window.showInformationMessage('Fab Inspector CLI downloaded successfully!');
+                    cliDownloadedEvent.fire();
                     return;
 
                 } catch (error) {
@@ -345,7 +347,14 @@ export class CliManager {
         return new Promise((resolve, reject) => {
             const file = fs.createWriteStream(destinationPath);
 
-            const request = https.get(url, (response) => {
+            const request = https.get(url, {
+                timeout: 60000,
+                agent: new https.Agent({
+                    keepAlive: true,
+                    maxSockets: 1,
+                    minVersion: 'TLSv1.2'
+                })
+            }, (response) => {
                 // Handle redirects
                 if (response.statusCode === 302 || response.statusCode === 301) {
                     const redirectUrl = response.headers.location;
@@ -386,10 +395,10 @@ export class CliManager {
             });
 
             // Set timeout
-            request.setTimeout(30000, () => {
+            request.setTimeout(60000, () => {
                 request.destroy();
                 file.close();
-                fs.unlink(destinationPath, () => { });
+                fs.unlink(destinationPath, () => {});
                 reject(new Error('Download timeout'));
             });
         });
@@ -402,7 +411,7 @@ export class CliManager {
         try {
             // Clean up CLI files in bin root
             const filesToClean = [
-                path.join(this.cliDirectory, 'PBIRInspectorCLI.exe'),
+                path.join(this.cliDirectory, 'fab-inspector.exe'),
                 path.join(this.cliDirectory, 'libSkiaSharp.dll'),
                 path.join(this.cliDirectory, 'LICENSE'),
                 path.join(this.cliDirectory, 'cli-temp.zip')
@@ -472,11 +481,11 @@ export class CliManager {
                 }
 
                 try {
-                    // Move files from win-x64/CLI/ to bin root, preserving structure
-                    const sourcePath = path.join(tempExtractPath, 'win-x64', 'CLI');
+                    // Move files from win-x64/FabInspCLI/ to bin root, preserving structure
+                    const sourcePath = path.join(tempExtractPath, 'win-x64', 'FabInspCLI');
 
                     if (!fs.existsSync(sourcePath)) {
-                        throw new Error('Expected win-x64/CLI folder not found in extracted content');
+                        throw new Error('Expected win-x64/FabInspCLI folder not found in extracted content');
                     }
 
                     // Read all items in the CLI folder

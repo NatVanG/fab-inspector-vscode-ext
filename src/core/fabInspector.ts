@@ -48,11 +48,12 @@ export async function runFabInspector(context: vscode.ExtensionContext, fabricIt
  */
 export async function runNativeCommand(executablePath: string, fabricItemPath: string, rulesPath: string, formats: string, cleanup?: () => void, isSingleRule: boolean = false) {
     try {
-        // Security validation: Validate and sanitize all inputs
+        // Validate the rules file path while allowing the configured target folder
+        // to be outside the workspace when explicitly requested.
         const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
         
         // Validate file paths
-        const safeFabricItemPath = ValidationUtils.validateFilePath(fabricItemPath, workspaceRoot);
+        const safeFabricItemPath = path.normalize(fabricItemPath);
         const safeRulesPath = ValidationUtils.validateFilePath(rulesPath, workspaceRoot);
         
         // Validate file extensions
@@ -84,6 +85,7 @@ export async function runNativeCommand(executablePath: string, fabricItemPath: s
         }
 
         // Build command arguments with validated inputs
+        // TODO: add interactive/azurecli authmethod here if needed, e.g. the user would invoke a "run (authenticated) command"
         const args = [
             '-fabricitem', safeFabricItemPath,
             '-rules', safeRulesPath,

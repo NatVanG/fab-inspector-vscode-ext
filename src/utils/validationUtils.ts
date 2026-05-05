@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as vscode from 'vscode';
 
 export class ValidationUtils {
+    private static readonly DEFAULT_TARGET_FOLDER_PATH = '';
+
     /**
      * Validates and sanitizes file paths to prevent directory traversal
      */
@@ -147,6 +149,43 @@ export class ValidationUtils {
         }
 
         return trimmed;
+    }
+
+    /**
+     * Gets the configured target folder path.
+     */
+    static getConfiguredTargetFolderPath(): string {
+        const config = vscode.workspace.getConfiguration('fabInspector');
+        return config.get<string>('targetFolderPath', this.DEFAULT_TARGET_FOLDER_PATH).trim();
+    }
+
+    /**
+     * Resolves the effective target folder for a rules file.
+     */
+    static resolveTargetFolderPath(workspaceRoot: string, rulesFilePath: string): string {
+        const configuredPath = this.getConfiguredTargetFolderPath();
+
+        if (!configuredPath) {
+            return path.normalize(workspaceRoot);
+        }
+
+        const resolvedPath = this.isRulesRelativePath(configuredPath)
+            ? path.resolve(path.dirname(rulesFilePath), configuredPath.replace(/^[\\/]+/, ''))
+            : path.resolve(configuredPath);
+
+        if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isDirectory()) {
+            throw new Error(`Configured target folder does not exist or is not a directory: ${configuredPath}`);
+        }
+
+        return path.normalize(resolvedPath);
+    }
+
+    private static isRulesRelativePath(targetFolderPath: string): boolean {
+        if (/^[\\/](?![\\/])/.test(targetFolderPath) && !/^[a-zA-Z]:[\\/]/.test(targetFolderPath)) {
+            return true;
+        }
+
+        return !path.isAbsolute(targetFolderPath);
     }
 
     /**

@@ -42,9 +42,16 @@ export function registerInspectWithCurrentRulesFileCommand(context: vscode.Exten
             return;
         }
 
-        const fabricItemPath = workspaceFolder.uri.fsPath;
         const rulesPath = fileUri.fsPath;
         const formats = 'Console';
+        let fabricItemPath: string;
+
+        try {
+            fabricItemPath = ValidationUtils.resolveTargetFolderPath(workspaceFolder.uri.fsPath, rulesPath);
+        } catch (error) {
+            vscode.window.showErrorMessage(error instanceof Error ? error.message : 'Invalid target folder path configuration.');
+            return;
+        }
 
         try {
             // Show info message about what's happening

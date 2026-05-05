@@ -4,6 +4,11 @@ import * as os from 'os';
 import * as vscode from 'vscode';
 import { CliManager } from '../core/cliManager';
 
+/**
+ * Event that fires after a successful CLI download, used to notify the MCP provider.
+ */
+export const cliDownloadedEvent = new vscode.EventEmitter<void>();
+
 
 /**
  * Get or create CLI manager instance

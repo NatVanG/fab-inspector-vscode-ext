@@ -53,9 +53,18 @@ export function registerRunRuleCommand(context: vscode.ExtensionContext, outputC
         }
 
         // Get the workspace folder
-        const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+        const workspaceFolder = vscode.workspace.getWorkspaceFolder(editor.document.uri) ?? vscode.workspace.workspaceFolders?.[0];
         if (!workspaceFolder) {
             vscode.window.showErrorMessage('No workspace folder is open.');
+            return;
+        }
+
+        let fabricItemPath: string;
+
+        try {
+            fabricItemPath = ValidationUtils.resolveTargetFolderPath(workspaceFolder.uri.fsPath, editor.document.uri.fsPath);
+        } catch (error) {
+            vscode.window.showErrorMessage(error instanceof Error ? error.message : 'Invalid target folder path configuration.');
             return;
         }
 
@@ -86,7 +95,7 @@ export function registerRunRuleCommand(context: vscode.ExtensionContext, outputC
             }
 
             // Run Fab Inspector with the temporary rules file and cleanup callback
-            await runFabInspector(context, workspaceFolder.uri.fsPath, tempRulesFile, formats, () => {
+            await runFabInspector(context, fabricItemPath, tempRulesFile, formats, () => {
                 // Cleanup function to be called after the process completes
                 if (tempRulesFile && fs.existsSync(tempRulesFile)) {
                     try {

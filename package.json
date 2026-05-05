@@ -2,16 +2,24 @@
   "name": "fab-inspector",
   "displayName": "Fab Inspector",
   "description": "Develop, debug and run Fab Inspector unit tests for Microsoft Fabric CI/CD items directly within VS Code.",
-  "version": "0.0.15",
+  "version": "0.0.16",
   "publisher": "NatVanG",
   "license": "MIT",
   "engines": {
     "vscode": "^1.102.0"
   },
+  "extensionDependencies": [
+    "fabric.vscode-fabric-mcp-server"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "categories": [
     "Debuggers",
     "Linters",
-    "Testing"
+    "Testing",
+    "AI",
+    "Chat"
   ],
   "keywords": [
     "Microsoft Fabric",
@@ -30,6 +38,12 @@
   "main": "./dist/extension.js",
   "icon": "icon.png",
   "contributes": {
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "fabInspectorMcpProvider",
+        "label": "Fab Inspector MCP Server Provider"
+      }
+    ],
     "commands": [
       {
         "command": "fab-inspector.inspect",
@@ -87,6 +101,11 @@
           "default": "fab-inspector-rules",
           "description": "Name of the folder to create for storing Fab Inspector rules. Must be a valid folder name (alphanumeric, hyphens, underscores only)."
         },
+        "fabInspector.targetFolderPath": {
+          "type": "string",
+          "default": "",
+          "description": "Folder path to run rules against. Leave empty to use the root of the current workspace. Absolute paths are used as-is. Relative paths, including values like '/examples', are resolved from the current rules file location."
+        },
         "fabInspector.skipDotNetCheck": {
           "type": "boolean",
           "default": false,
@@ -96,6 +115,19 @@
           "type": "boolean",
           "default": false,
           "description": "Consent to download and run the Fab Inspector CLI executable. See extension README for details."
+        },
+        "fabInspector.mcp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable or disable the Fab Inspector MCP server registration. When enabled, the CLI binary is exposed as an MCP server for use by GitHub Copilot and other MCP clients."
+        },
+        "fabInspector.mcp.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": ["serve"],
+          "description": "Command-line arguments passed to the CLI binary when starting it as an MCP server."
         }
       }
     },
