@@ -346,6 +346,34 @@ export class CliManager {
     private downloadFile(url: string, destinationPath: string): Promise<void> {
         return new Promise((resolve, reject) => {
             const file = fs.createWriteStream(destinationPath);
+            let settled = false;
+
+            const resolveOnce = async () => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+
+                try {
+                    // Ensure the file is actually accessible before extraction begins.
+                    fs.accessSync(destinationPath, fs.constants.R_OK);
+                    const stats = fs.statSync(destinationPath);
+                    if (stats.size <= 0) {
+                        throw new Error('Downloaded file is empty');
+                    }
+                    resolve();
+                } catch (error) {
+                    reject(error);
+                }
+            };
+
+            const rejectOnce = (error: Error) => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                reject(error);
+            };
 
             const request = https.get(url, {
                 timeout: 60000,
@@ -360,7 +388,9 @@ export class CliManager {
                     const redirectUrl = response.headers.location;
                     if (redirectUrl) {
                         file.close();
-                        fs.unlinkSync(destinationPath);
+                        if (fs.existsSync(destinationPath)) {
+                            fs.unlinkSync(destinationPath);
+                        }
                         return this.downloadFile(redirectUrl, destinationPath)
                             .then(resolve)
                             .catch(reject);
@@ -369,29 +399,37 @@ export class CliManager {
 
                 if (response.statusCode !== 200) {
                     file.close();
-                    fs.unlinkSync(destinationPath);
-                    reject(new Error(`Download failed with status ${response.statusCode}: ${response.statusMessage}`));
+                    if (fs.existsSync(destinationPath)) {
+                        fs.unlinkSync(destinationPath);
+                    }
+                    rejectOnce(new Error(`Download failed with status ${response.statusCode}: ${response.statusMessage}`));
                     return;
                 }
 
                 response.pipe(file);
 
                 file.on('finish', () => {
-                    file.close();
-                    resolve();
+                    // Wait for close callback so Windows releases the file handle.
+                    file.close((closeError) => {
+                        if (closeError) {
+                            rejectOnce(closeError);
+                            return;
+                        }
+                        resolveOnce();
+                    });
                 });
 
                 file.on('error', (err) => {
                     file.close();
                     fs.unlink(destinationPath, () => { }); // Clean up on error
-                    reject(err);
+                    rejectOnce(err);
                 });
             });
 
             request.on('error', (err) => {
                 file.close();
                 fs.unlink(destinationPath, () => { }); // Clean up on error
-                reject(err);
+                rejectOnce(err);
             });
 
             // Set timeout
@@ -399,7 +437,7 @@ export class CliManager {
                 request.destroy();
                 file.close();
                 fs.unlink(destinationPath, () => {});
-                reject(new Error('Download timeout'));
+                rejectOnce(new Error('Download timeout'));
             });
         });
     }
