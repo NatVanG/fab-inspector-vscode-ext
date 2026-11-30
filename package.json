@@ -2,7 +2,7 @@
   "name": "fab-inspector",
   "displayName": "Fab Inspector",
   "description": "Develop, debug and run Fab Inspector unit tests for Microsoft Fabric CI/CD items directly within VS Code.",
-  "version": "0.0.18",
+  "version": "0.0.19",
   "publisher": "NatVanG",
   "license": "MIT",
   "engines": {
@@ -127,7 +127,9 @@
           "items": {
             "type": "string"
           },
-          "default": ["serve"],
+          "default": [
+            "serve"
+          ],
           "description": "Command-line arguments passed to the CLI binary when starting it as an MCP server."
         }
       }
