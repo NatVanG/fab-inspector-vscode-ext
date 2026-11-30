@@ -3,79 +3,78 @@ name: Release Extension
 on:
   workflow_dispatch:
 
+concurrency:
+  group: fab-inspector-release
+  cancel-in-progress: false
+
 jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        vscode: ['1.102.0', 'stable']
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+        cache: npm
+    - run: npm ci
+    - run: npm run webpack:prod
+    - run: npm test
+      env:
+        VSCODE_TEST_VERSION: ${{ matrix.vscode }}
+
   release:
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
-        token: ${{ secrets.GITHUB_TOKEN }}
         fetch-depth: 0
-
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
+    - uses: actions/setup-node@v7
       with:
-        node-version: '20'
-        cache: 'npm'
-
-    - name: Install dependencies
-      run: npm ci
-
-    - name: Check licenses
-      run: npm run license-check
-
-    - name: Get version from package.json
-      id: package-version
+        node-version: '24'
+        cache: npm
+    - run: npm ci
+    - run: npm run license-check
+    - name: Validate release version
+      id: version
       run: |
         VERSION=$(node -p "require('./package.json').version")
-        echo "version=$VERSION" >> $GITHUB_OUTPUT
-        echo "Using version: $VERSION"
-
-    - name: Lint code
-      run: npm run lint
-
-    - name: Compile TypeScript
-      run: npm run compile
-    
-    - name: Build (webpack production)
-      run: npm run webpack:prod
-
-    - name: Run tests
-      run: |
-        xvfb-run -a npm test
-
-    - name: Install vsce
-      run: npm install -g @vscode/vsce
-
+        node -e "const p=require('./package.json'); const l=require('./package-lock.json'); if (!/^\d+\.\d+\.\d+$/.test(p.version) || p.version !== l.version || p.version !== l.packages[''].version) throw new Error('Commit matching release versions in package.json and package-lock.json first')"
+        TAG="v$VERSION"
+        if git rev-parse "$TAG" >/dev/null 2>&1; then
+          echo "::error::Tag $TAG already exists. Commit a new version before releasing."
+          exit 1
+        fi
+        echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+    - run: npm run lint
+    - run: npm run compile
     - name: Package extension
-      run: vsce package
-
-    - name: Create and push tag
+      run: npm run package
+    - name: Create tag and release with tested VSIX
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ steps.version.outputs.tag }}
+        VERSION: ${{ steps.version.outputs.version }}
       run: |
-        git tag "v${{ steps.package-version.outputs.version }}"
-        git push origin "v${{ steps.package-version.outputs.version }}"
+        git tag "$TAG" "$GITHUB_SHA"
+        git push origin "$TAG"
+        gh release create "$TAG" "fab-inspector-$VERSION.vsix" \
+          --verify-tag --title "Release $TAG" --generate-notes --prerelease
 
-    - name: Create GitHub Release
-      uses: actions/create-release@v1
-      id: create_release
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: "v${{ steps.package-version.outputs.version }}"
-        release_name: "Release v${{ steps.package-version.outputs.version }}"
-        draft: false
-        prerelease: true
-
-    - name: Upload VSIX to Release
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ./fab-inspector-${{ steps.package-version.outputs.version }}.vsix
-        asset_name: fab-inspector-${{ steps.package-version.outputs.version }}.vsix
-        asset_content_type: application/zip
+  publish:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets:
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}

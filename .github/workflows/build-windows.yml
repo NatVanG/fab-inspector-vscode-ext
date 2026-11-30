@@ -1,6 +1,10 @@
 name: Build Extension (Windows)
 
 on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
   workflow_dispatch:
 
 jobs:
@@ -9,12 +13,12 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Setup Node.js
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
-        node-version: '18'
+        node-version: '24'
         cache: 'npm'
 
     - name: Install dependencies
@@ -29,22 +33,23 @@ jobs:
     - name: Compile TypeScript
       run: npm run compile
 
+    - name: Build extension
+      run: npm run webpack:prod
+
     - name: Run tests
       run: npm test
       if: runner.os == 'Windows'
 
-    - name: Install vsce (VS Code Extension Manager)
-      run: npm install -g @vscode/vsce
-
     - name: Package extension
-      run: vsce package
+      run: npm run package -- --out fab-inspector-${{ github.run_id }}.vsix
 
     - name: Get package info
-      run: vsce ls --tree
+      run: npm exec --no -- vsce ls --tree
 
     - name: Upload VSIX artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: fab-inspector-extension-windows
-        path: '*.vsix'
+        path: fab-inspector-${{ github.run_id }}.vsix
         retention-days: 30
+        if-no-files-found: error

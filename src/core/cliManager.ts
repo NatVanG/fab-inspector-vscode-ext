@@ -14,6 +14,7 @@ export class CliManager {
     private readonly cliExecutable: string;
     private readonly maxRetries: number = 3;
     private readonly cacheValidityHours: number = 24;
+    private downloadPromise: Promise<void> | undefined;
 
     constructor(extensionPath: string) {
         this.extensionPath = extensionPath;
@@ -63,67 +64,43 @@ export class CliManager {
         }
     }
 
-    /**
-     * Ensures .NET runtime is available using the .NET Install Tool extension
-     */
-    private async ensureDotNetRuntime(): Promise<string> {
-        try {
-            // Check if user has disabled .NET dependency checking
-            const config = vscode.workspace.getConfiguration('fabInspector');
-            const skipDotNetCheck = config.get<boolean>('skipDotNetCheck', false);
+    private async ensureDotNetRuntime(): Promise<void> {
+        const config = vscode.workspace.getConfiguration('fabInspector');
+        if (config.get<boolean>('skipDotNetCheck', false)) {
+            this.log('Skipping .NET runtime check (disabled by user configuration)');
+            return;
+        }
 
-            if (skipDotNetCheck) {
-                this.log('Skipping .NET runtime check (disabled by user configuration)');
-                return 'dotnet'; // Assume dotnet command is available
-            }
+        this.log('Checking for .NET 10.0 runtime...');
+        if (await this.checkExistingDotNet()) {
+            return;
+        }
 
-            // First, check if .NET 8+ is already installed locally
-            this.log('Checking for existing .NET runtime...');
-
-            const existingDotNet = await this.checkExistingDotNet();
-            if (existingDotNet) {
-                this.log(`Found existing .NET 8+ runtime: ${existingDotNet}`);
-                return existingDotNet;
-            }
-
-            // Show fallback warning with manual options
-            const selection = await vscode.window.showInformationMessage(
-                'Please install the .NET 8+ runtime.',
-                'Download .NET 8',
-                'Skip .NET checks in settings',
-                'Continue Anyway'
-            );
-
-            if (selection === 'Download .NET 8') {
-                vscode.env.openExternal(vscode.Uri.parse('https://dotnet.microsoft.com/en-us/download/dotnet/thank-you/runtime-8.0.18-windows-x64-installer'));
-            } else if (selection === 'Skip .NET checks in settings') {
-                vscode.commands.executeCommand('workbench.action.openSettings', 'fabInspector');
-            }
-
-            if (selection !== 'Continue Anyway') {
-                throw new Error('Cannot proceed without .NET 8.0 runtime');
-            }
-
-            // Return default dotnet command if user chose to continue anyway
-            return '';
-
-        } catch (error) {
-            this.logError(`Failed to ensure .NET runtime: ${error}`);
-
-            // Return default dotnet command if user chose to continue anyway
-            return '';
+        const selection = await vscode.window.showInformationMessage(
+            'Please install the .NET 10.0 runtime (x64) required by Fab Inspector CLI.',
+            'Download .NET 10',
+            'Skip .NET checks in settings',
+            'Continue Anyway'
+        );
+        if (selection === 'Download .NET 10') {
+            await vscode.env.openExternal(vscode.Uri.parse('https://dotnet.microsoft.com/en-us/download/dotnet/10.0'));
+        } else if (selection === 'Skip .NET checks in settings') {
+            await vscode.commands.executeCommand('workbench.action.openSettings', 'fabInspector');
+        }
+        if (selection !== 'Continue Anyway') {
+            throw new Error('Cannot proceed without the .NET 10.0 runtime. Install the x64 runtime and retry.');
         }
     }
 
     /**
-     * Checks if .NET 8+ is already installed on the system
+     * Match the required major: .NET does not roll forward across majors by default.
      */
     private async checkExistingDotNet(): Promise<string | null> {
-        const errorMessage = '.NET 8+ runtime is not available or failed to start.';
+        const errorMessage = '.NET 10.0 runtime is not available or failed to start.';
         return new Promise((resolve) => {
             let dotnetProcess: cp.ChildProcess | null = null;
             try {
-                dotnetProcess = cp.spawn('dotnet', ['--list-runtimes'], {
+                dotnetProcess = cp.spawn('dotnet', ['--list-runtimes', '--arch', 'x64'], {
                     windowsHide: true
                 });
             } catch (error) {
@@ -145,13 +122,12 @@ export class CliManager {
 
             dotnetProcess.on('close', (code) => {
                 if (code === 0) {
-                    // Look for a line like: Microsoft.NETCore.App 8.0.0 [C:\...]
                     const lines = output.split(/\r?\n/);
                     const found = lines.find(line => {
-                        const match = line.match(/^Microsoft\.NETCore\.App\s+(\d+)\.(\d+)\.(\d+)/);
+                        const match = line.match(/^Microsoft\.NETCore\.App\s+(\d+)\.\d+\.\d+\s+\[/);
                         if (match) {
                             const majorVersion = parseInt(match[1]);
-                            return majorVersion >= 8;
+                            return majorVersion === 10;
                         }
                         return false;
                     });
@@ -185,7 +161,6 @@ export class CliManager {
             throw new Error('Fab Inspector CLI is currently only supported on Windows');
         }
 
-        // Ensure .NET 8 runtime is available using the .NET Install Tool extension
         await this.ensureDotNetRuntime();
 
         // Check if CLI already exists and is valid
@@ -245,6 +220,15 @@ export class CliManager {
      * Downloads and extracts the CLI
      */
     private async downloadCli(): Promise<void> {
+        if (!this.downloadPromise) {
+            this.downloadPromise = this.downloadCliWithProgress().finally(() => {
+                this.downloadPromise = undefined;
+            });
+        }
+        return this.downloadPromise;
+    }
+
+    private async downloadCliWithProgress(): Promise<void> {
         return vscode.window.withProgress({
             location: vscode.ProgressLocation.Notification,
             title: "Fab Inspector",
@@ -269,19 +253,16 @@ export class CliManager {
             }
 
             while (retryCount < this.maxRetries) {
+                let stagingDirectory: string | undefined;
                 try {
                     progress.report({
                         increment: 0,
                         message: `Downloading CLI... ${retryCount > 0 ? `(attempt ${retryCount + 1}/${this.maxRetries})` : ''}`
                     });
 
-                    // Ensure bin directory exists
-                    if (!fs.existsSync(this.cliDirectory)) {
-                        fs.mkdirSync(this.cliDirectory, { recursive: true });
-                    }
-
-                    // Clean up any existing CLI files
-                    await this.cleanupOldCliFiles();
+                    stagingDirectory = fs.mkdtempSync(path.join(this.extensionPath, '.cli-update-'));
+                    const stagedBin = path.join(stagingDirectory, 'bin');
+                    fs.mkdirSync(stagedBin);
 
                     const cliUrl = this.getCliUrl();
 
@@ -289,27 +270,29 @@ export class CliManager {
 
                     this.log(`Downloading CLI from ${cliUrl}`);
 
-                    const zipPath = path.join(this.cliDirectory, 'cli-temp.zip');
+                    const zipPath = path.join(stagingDirectory, 'cli-temp.zip');
                     await this.downloadFile(cliUrl, zipPath);
 
                     progress.report({ increment: 50, message: "Extracting..." });
 
                     // Extract ZIP using require with error handling
-                    await this.extractZip(zipPath, this.cliDirectory);
+                    await this.extractZip(zipPath, stagedBin);
 
                     progress.report({ increment: 30, message: "Validating..." });
 
                     // Verify extraction was successful
-                    if (!fs.existsSync(this.cliExecutable)) {
-                        throw new Error('CLI executable not found after extraction');
+                    if (!fs.statSync(path.join(stagedBin, 'fab-inspector.exe')).isFile()
+                        || !fs.statSync(path.join(stagedBin, 'Files')).isDirectory()) {
+                        throw new Error('CLI executable or required Files directory missing after extraction');
                     }
 
                     // Clean up ZIP file
                     fs.unlinkSync(zipPath);
 
                     // After successful extraction, create timestamp file
-                    const timestampFile = path.join(this.cliDirectory, '.download-timestamp');
+                    const timestampFile = path.join(stagedBin, '.download-timestamp');
                     fs.writeFileSync(timestampFile, Date.now().toString());
+                    this.installStagedCli(stagedBin, `${stagingDirectory}-previous`);
 
                     progress.report({ increment: 10, message: "Complete!" });
 
@@ -320,12 +303,15 @@ export class CliManager {
                 } catch (error) {
                     retryCount++;
                     this.logError(`CLI download attempt ${retryCount} failed: ${error}`);
+                    if (error instanceof AggregateError) {
+                        throw error;
+                    }
 
                     if (retryCount >= this.maxRetries) {
                         const errorMessage = `Failed to download CLI after ${this.maxRetries} attempts: ${error}`;
                         vscode.window.showErrorMessage(errorMessage, 'Retry', 'Open Settings').then(selection => {
                             if (selection === 'Retry') {
-                                this.downloadCli();
+                                void vscode.commands.executeCommand('fab-inspector.updateCli');
                             } else if (selection === 'Open Settings') {
                                 vscode.commands.executeCommand('workbench.action.openSettings', 'fabInspector');
                             }
@@ -335,6 +321,14 @@ export class CliManager {
 
                     // Wait before retry
                     await new Promise(resolve => setTimeout(resolve, 1000 * retryCount));
+                } finally {
+                    if (stagingDirectory) {
+                        try {
+                            fs.rmSync(stagingDirectory, { recursive: true, force: true });
+                        } catch (error) {
+                            this.logWarn(`Could not remove CLI staging directory ${stagingDirectory}: ${error}`);
+                        }
+                    }
                 }
             }
         });
@@ -443,31 +437,37 @@ export class CliManager {
     }
 
     /**
-     * Cleans up old CLI files
+     * Keep the previous installation intact until the staged CLI is ready.
      */
-    private async cleanupOldCliFiles(): Promise<void> {
+    private installStagedCli(stagedBin: string, backupDirectory: string): void {
+        let backedUp = false;
         try {
-            // Clean up CLI files in bin root
-            const filesToClean = [
-                path.join(this.cliDirectory, 'fab-inspector.exe'),
-                path.join(this.cliDirectory, 'libSkiaSharp.dll'),
-                path.join(this.cliDirectory, 'LICENSE'),
-                path.join(this.cliDirectory, 'cli-temp.zip')
-            ];
-
-            for (const file of filesToClean) {
-                if (fs.existsSync(file)) {
-                    fs.unlinkSync(file);
+            if (fs.existsSync(this.cliDirectory)) {
+                fs.renameSync(this.cliDirectory, backupDirectory);
+                backedUp = true;
+            }
+            fs.renameSync(stagedBin, this.cliDirectory);
+        } catch (error) {
+            if (backedUp) {
+                try {
+                    fs.renameSync(backupDirectory, this.cliDirectory);
+                } catch (rollbackError) {
+                    throw new AggregateError([error, rollbackError],
+                        `CLI update and rollback failed. The previous installation is preserved at ${backupDirectory}.`);
                 }
             }
-
-            // Clean up Files directory
-            const filesDir = path.join(this.cliDirectory, 'Files');
-            if (fs.existsSync(filesDir)) {
-                fs.rmSync(filesDir, { recursive: true, force: true });
+            const guidance = error instanceof Error && 'code' in error
+                && ['EBUSY', 'EACCES', 'EPERM'].includes(String(error.code))
+                ? ' Stop the Fab Inspector MCP server (Command Palette > MCP: List Servers > Fab Inspector MCP > Stop) and any running inspections, then run "Fab Inspector: Update CLI" again. Check other VS Code windows or Copilot sessions too. Restart the MCP server after the update succeeds.'
+                : '';
+            throw new Error(`Could not install CLI update: ${error}${guidance}`, { cause: error });
+        }
+        if (backedUp) {
+            try {
+                fs.rmSync(backupDirectory, { recursive: true, force: true });
+            } catch (error) {
+                this.logWarn(`CLI updated, but the previous installation could not be removed at ${backupDirectory}: ${error}`);
             }
-        } catch (error) {
-            this.logWarn(`Error cleaning up old CLI files: ${error}`);
         }
     }
 
@@ -475,7 +475,6 @@ export class CliManager {
      * Forces a CLI update by invalidating the cache
      */
     public async forceUpdate(): Promise<string> {
-        await this.cleanupOldCliFiles();
         return this.downloadCli().then(() => this.cliExecutable);
     }
 
@@ -554,7 +553,10 @@ export class CliManager {
                     } catch (cleanupError) {
                         this.logWarn(`Failed to clean up temporary directory: ${cleanupError}`);
                     }
-                    reject(new Error(`File extraction and movement failed: ${moveError}`));
+                    const guidance = moveError instanceof Error && 'code' in moveError && moveError.code === 'EBUSY'
+                        ? ' The CLI file is in use. Stop the Fab Inspector MCP server (Command Palette > MCP: List Servers > Fab Inspector MCP > Stop), then run "Fab Inspector: Update CLI" again. Stop it in other VS Code windows or Copilot sessions too if necessary. Restart the MCP server after the update succeeds.'
+                        : '';
+                    reject(new Error(`File extraction and movement failed: ${moveError}${guidance}`));
                 }
             });
         });

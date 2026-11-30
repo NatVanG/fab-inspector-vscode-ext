@@ -1,93 +1,69 @@
 name: Publish to VS Code Marketplace
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Existing release tag to publish
+        required: true
+        type: string
+    secrets:
+      VSCE_PAT:
+        required: true
   workflow_dispatch:
     inputs:
-      release_type:
-        description: 'Release type'
+      tag:
+        description: Existing release tag to publish (for example v0.0.18)
         required: true
-        default: 'patch'
-        type: choice
-        options:
-          - patch
-          - minor
-          - major
-          - current
+        type: string
   release:
     types: [published]
+
+permissions:
+  contents: read
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    
+    concurrency:
+      group: marketplace-${{ inputs.tag || github.event.release.tag_name }}
+      cancel-in-progress: false
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      with:
-        token: ${{ secrets.GITHUB_TOKEN }}
-        fetch-depth: 0
-
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-        cache: 'npm'
-
-    - name: Install dependencies
-      run: npm ci
-
-    - name: Check licenses
-      run: npm run license-check
-
-    - name: Get current version
-      id: current-version
-      run: |
-        VERSION=$(node -p "require('./package.json').version")
-        echo "version=$VERSION" >> $GITHUB_OUTPUT
-        echo "Current version: $VERSION"
-
-    - name: Update version if needed
-      if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_type != 'current'
-      run: |
-        npm version ${{ github.event.inputs.release_type }} --no-git-tag-version
-        NEW_VERSION=$(node -p "require('./package.json').version")
-        echo "Updated version to: $NEW_VERSION"
-
-    - name: Get final version
-      id: final-version
-      run: |
-        VERSION=$(node -p "require('./package.json').version")
-        echo "version=$VERSION" >> $GITHUB_OUTPUT
-        echo "Final version: $VERSION"
-
-    - name: Lint code
-      run: npm run lint
-
-    - name: Build (webpack production)
-      run: npm run webpack:prod
-
-    - name: Run tests
-      run: |
-        xvfb-run -a npm test
-
-    - name: Install vsce
-      run: npm install -g @vscode/vsce
-
-    - name: Package extension
-      run: vsce package
-
-    - name: Publish to VS Code Marketplace
+    - name: Validate tag
+      id: release
       env:
-        VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        TAG: ${{ inputs.tag || github.event.release.tag_name }}
       run: |
-        if [ -z "$VSCE_PAT" ]; then
-          echo "::error::VSCE_PAT secret is not set. Please add your Visual Studio Marketplace Personal Access Token as VSCE_PAT in repository secrets."
+        if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::A release tag such as v0.0.18 is required."
           exit 1
         fi
-        vsce publish -p $VSCE_PAT
-
-    - name: Success notification
+        echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+        echo "vsix=fab-inspector-${TAG#v}.vsix" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ steps.release.outputs.tag }}
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+        cache: npm
+    - run: npm ci
+    - name: Download and verify release VSIX
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ steps.release.outputs.tag }}
+        VSIX: ${{ steps.release.outputs.vsix }}
       run: |
-        echo "::notice::Successfully published Fab Inspector v${{ steps.final-version.outputs.version }} to VS Code Marketplace!"
+        gh release download "$TAG" --pattern "$VSIX" --dir release-package
+        unzip -p "release-package/$VSIX" extension/package.json > packaged-manifest.json
+        node -e "const p=require('./packaged-manifest.json'); const source=require('./package.json'); if (p.name !== 'fab-inspector' || p.publisher !== 'NatVanG' || 'v'+p.version !== process.env.TAG || p.version !== source.version) throw new Error('Release VSIX identity/version does not match the selected tag')"
+    - name: Publish exact release VSIX
+      env:
+        VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        VSIX: ${{ steps.release.outputs.vsix }}
+      run: |
+        if [ -z "$VSCE_PAT" ]; then
+          echo "::error::VSCE_PAT secret is not set."
+          exit 1
+        fi
+        npm exec --no -- vsce publish --packagePath "release-package/$VSIX"

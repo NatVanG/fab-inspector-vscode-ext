@@ -11,7 +11,7 @@ The repository for this extension can be found at https://github.com/NatVanG/fab
 
 The repository for Fab Inspector (also known as PBI Inspector V2 - full name change pending) can be found at https://github.com/NatVanG/PBI-InspectorV2.
 
-> **⚠️ Platform Support**: This extension currently supports **Windows only** and requires the .NET 8+ runtime.
+> **⚠️ Platform Support**: This extension currently supports **Windows only** and requires the .NET 10.0 x64 runtime.
 
 ## 🚀 Features
 
@@ -38,21 +38,22 @@ The entension can be installed from the Visual Studio Marketplace at https://mar
 
 ### **Platform Requirements**
 - **Operating System**: Windows (64-bit)
-- **.NET Runtime**: .NET 8.0 or later must be installed
+- **.NET Runtime**: .NET 10.0 (x64) must be installed
 - **Visual Studio Code**: Version 1.102.0 or higher
 - **Internet Connection**: Required for Fab Inspector CLI downloads. 
 
-### **Installing .NET 8**
-The extension requires .NET 8 runtime to execute the Fab Inspector CLI.
+### **Installing .NET 10**
+The extension requires the .NET 10.0 x64 runtime to execute the Fab Inspector CLI. .NET 8 and 9 do not satisfy this requirement; installing only a newer major runtime also does not replace .NET 10.
 
-1. **Dependency check**: The extension will try and check if there is a local .NET 8+ runtime installed and if not it will provide a link to download it. This dependency check can be disabled in the extension's settings if you know that the runtime is installed but the extension is unable to detect it.
-2. **Download .NET 8 runtime**: Visit https://dotnet.microsoft.com/en-us/download/dotnet/thank-you/runtime-8.0.18-windows-x64-installer
+1. **Dependency check**: The extension checks for a local .NET 10.0 runtime and provides a download link if it cannot find one. Closing the prompt or opening the download/settings page stops the inspection; retry after installing the runtime. Only disable this check if the required runtime is installed but cannot be detected.
+2. **Download .NET 10 runtime**: Visit https://dotnet.microsoft.com/en-us/download/dotnet/10.0 and select the Windows x64 .NET Runtime.
 3. **Install**: Run the installer and follow the setup instructions
 
 ### **Fab Inspector CLI**
 - **Automatic Download**: The Fab Inspector CLI is automatically downloaded when first needed from the "CLI" releases published to https://github.com/NatVanG/PBI-InspectorV2/releases.
 - **Version Management**: Settings allow for configurable CLI version selection (latest or specific versions)
 - **Update Management**: Settings allow for optional auto-updates of the CLI (enabled by default) with configurable cache expiry intervals
+- **Safe Updates**: Downloads are extracted and validated in a separate staging directory before replacing the installed CLI. Failed downloads leave the existing installation untouched; a failed replacement attempts to restore it. Stop the Fab Inspector MCP server and any running inspections before updating.
 
 > **💡 Note**: Enabling auto-update is recommended to get the latest Fab Inspector CLI fixes and performance improvements.
 
@@ -204,7 +205,7 @@ This extension exposes the following settings to VS Code:
 |---------|------|---------|-------------|
 | `fabInspector.autoUpdateCli` | boolean | `true` | Automatically check for and download CLI updates |
 | `fabInspector.cliUpdateInterval` | number | `24` | Hours between CLI update checks (when auto-update is enabled) |
-| `fabInspector.cliVersion` | string | `"latest"` | Version of the Fab Inspector CLI to download. Use 'latest' for the most recent release, or specify a version tag like 'v2.4.5' |
+| `fabInspector.cliVersion` | string | `"latest"` | Version of the Fab Inspector CLI to download. Use 'latest' for the most recent release, or specify a version tag like 'v4.0.1' |
 
 ### **Command Reference**
 
@@ -222,8 +223,9 @@ This extension exposes the following settings to VS Code:
 
 ### **Common Issues**
 
-#### **".NET 8+ runtime not installed"** ####
-- ✅ Download and install the [.NET 8 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/thank-you/runtime-8.0.18-windows-x64-installer). Once installed it a reboot might be needed or ignore subsequent .NET checks error messages as the extension should now be running without issues.
+#### **".NET 10.0 runtime not installed"**
+- Install the Windows x64 [.NET 10 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), then restart VS Code and retry.
+- Run `dotnet --list-runtimes --arch x64` and check for `Microsoft.NETCore.App 10.0.x`. Having only .NET 8, 9, another major version, or an x86 runtime is not sufficient.
 
 #### **"No rules files found"**
 - ✅ Ensure `fab-inspector-rules` folder exists in workspace root
@@ -245,6 +247,16 @@ This extension exposes the following settings to VS Code:
 - ✅ Try manually updating CLI using `Fab Inspector: Update CLI` command
 - ✅ Check VS Code output panel for detailed error messages
 
+#### **"EBUSY: resource busy or locked" when updating the CLI**
+Windows cannot replace the CLI executable while it is running, including when it is being used as the Fab Inspector MCP server.
+
+1. Open the Command Palette and run `MCP: List Servers`.
+2. Select `Fab Inspector MCP`, then select `Stop`. Stop the server in other VS Code windows or Copilot sessions using the same installation too.
+3. Run `Fab Inspector: Update CLI` again.
+4. Start the Fab Inspector MCP server again after the update succeeds.
+
+If the server automatically restarts before the update completes, temporarily disable its automatic startup. Also wait for any running Fab Inspector inspections to finish before retrying. Repeated download attempts cannot release a lock held by a running process.
+
 #### **"Temporary file errors"**
 - ✅ Check workspace permissions for `.vscode` folder creation
 - ✅ Restart VS Code to clear any locked temporary files
@@ -261,9 +273,21 @@ This extension exposes the following settings to VS Code:
 
 ### **Current Limitations**
 - **Platform Support**: Windows 64-bit only.
-- **CLI Dependency**: Requires internet connection for initial CLI download and the .NET 8 runtime or above.
+- **CLI Dependency**: Requires internet connection for initial CLI download and the .NET 10.0 x64 runtime.
 - **JSON Rules Only**: Rules files must be valid JSON (JSONC/comments not supported)
 ---
+
+## Building and Releasing
+
+Use Node.js 24 LTS and `npm ci`. Run `npm test` and `npm run package` to validate and package the extension. Packaging builds the production bundle automatically. CI uses the lockfile-installed `vsce`, not a globally installed latest version.
+
+1. Update the version with `npm version <version> --no-git-tag-version` and commit both `package.json` and `package-lock.json`, along with the release changes.
+2. Run **Release Extension** on that commit. It tests on Windows against the minimum supported VS Code version and current stable, packages the extension, tags the source commit, and creates a GitHub pre-release with the VSIX.
+3. The release workflow explicitly calls **Publish to VS Code Marketplace**, which downloads and publishes that exact release VSIX without rebuilding it. Configure the repository's `VSCE_PAT` secret with Marketplace publishing permission.
+
+To retry a failed Marketplace publication, manually run **Publish to VS Code Marketplace** with the existing release tag (for example `v0.0.18`). This workflow never bumps versions or creates a new package. Manually published GitHub releases also trigger it; attach the matching VSIX before publishing the release.
+
+The GitHub release remains marked as a pre-release; Marketplace publication retains the existing normal-channel behavior.
 
 ## **Feedback**
 

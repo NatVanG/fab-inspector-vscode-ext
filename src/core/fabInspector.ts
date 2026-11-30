@@ -10,6 +10,11 @@ import { ValidationUtils } from '../utils/validationUtils';
  * Run Fab Inspector with the provided parameters
  */
 export async function runFabInspector(context: vscode.ExtensionContext, fabricItemPath: string, rulesPath: string, formats: string, cleanup?: () => void) {
+    const cleanupOnce = () => {
+        const callback = cleanup;
+        cleanup = undefined;
+        callback?.();
+    };
     // Validate rules file exists (only for non-temporary files)
     if (!rulesPath.includes('fab-inspector-temp-rule') && !fs.existsSync(rulesPath)) {
         const rulesDir = path.dirname(rulesPath);
@@ -21,7 +26,7 @@ export async function runFabInspector(context: vscode.ExtensionContext, fabricIt
         } else {
             vscode.window.showErrorMessage(`The rules file "${rulesFile}" was not found in the "${rulesFolderName}" folder.`);
         }
-        cleanup?.();
+        cleanupOnce();
         return;
     }
 
@@ -31,15 +36,15 @@ export async function runFabInspector(context: vscode.ExtensionContext, fabricIt
 
         if (!fs.existsSync(executablePath)) {
             vscode.window.showErrorMessage('Fab Inspector CLI could not be downloaded or is not available. Please check your internet connection and try again.');
-            cleanup?.();
+            cleanupOnce();
             return;
         }
 
-        await runNativeCommand(executablePath, fabricItemPath, rulesPath, formats, cleanup, false);
+        await runNativeCommand(executablePath, fabricItemPath, rulesPath, formats, cleanupOnce, false);
     } catch (error) {
         vscode.window.showErrorMessage(`Failed to run Fab Inspector: ${error}`);
-        cleanup?.();
-        return;
+        cleanupOnce();
+        throw error;
     }
 }
 
@@ -103,16 +108,25 @@ export async function runNativeCommand(executablePath: string, fabricItemPath: s
 
     return new Promise<void>((resolve, reject) => {
         let isResolved = false;
+        let timedOut = false;
+        const process = spawn(executablePath, args, {
+            cwd: binDirectory
+        });
         
         // Add a timeout to prevent hanging indefinitely
         const timeout = setTimeout(() => {
             if (!isResolved) {
-                isResolved = true;
-                console.log('Process timed out, calling cleanup...');
-                if (cleanup) {
-                    cleanup();
+                timedOut = true;
+                console.error('Fab Inspector timed out; terminating its process.');
+                try {
+                    if (!process.kill()) {
+                        cleanupAndResolve(new Error('Process timed out after 5 minutes and could not be terminated'));
+                    }
+                } catch (error) {
+                    const failure = new Error(`Process timed out after 5 minutes; termination failed: ${error}`);
+                    vscode.window.showErrorMessage(failure.message);
+                    cleanupAndResolve(failure);
                 }
-                reject(new Error('Process timed out after 5 minutes'));
             }
         }, 5 * 60 * 1000); // 5 minute timeout
 
@@ -140,11 +154,6 @@ export async function runNativeCommand(executablePath: string, fabricItemPath: s
             }
         };
 
-        // Use spawn for real-time output streaming
-        const process = spawn(executablePath, args, {
-            cwd: binDirectory // Set working directory
-        });
-
         let stdout = '';
         let stderr = '';
 
@@ -169,6 +178,15 @@ export async function runNativeCommand(executablePath: string, fabricItemPath: s
         // Handle process completion
         process.on('close', (code) => {
             console.log(`Process closed with code: ${code}`);
+            if (isResolved) {
+                return;
+            }
+            if (timedOut) {
+                const error = new Error('Process timed out after 5 minutes');
+                vscode.window.showErrorMessage(error.message);
+                cleanupAndResolve(error);
+                return;
+            }
             
             if (code === 0) {
                 // Success
@@ -204,14 +222,6 @@ export async function runNativeCommand(executablePath: string, fabricItemPath: s
                 console.error('Fab Inspector stdout:', stdout);
                 
                 cleanupAndResolve(new Error(errorMessage));
-            }
-        });
-
-        // Handle process exit (different from close)
-        process.on('exit', (code) => {
-            console.log(`Process exited with code: ${code}`);
-            if (!isResolved) {
-                cleanupAndResolve();
             }
         });
 

@@ -64,7 +64,11 @@ export function registerInspectCommand(context: vscode.ExtensionContext): vscode
                 return;
             }
 
-            await runFabInspector(context, fabricItemPath, rulesPath, formats);
+            try {
+                await runFabInspector(context, fabricItemPath, rulesPath, formats);
+            } catch (error) {
+                console.error('Fab Inspector command failed:', error);
+            }
         } else {
             vscode.window.showErrorMessage('All inputs (rules file and formats) are required.');
         }

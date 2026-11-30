@@ -2,7 +2,7 @@
   "name": "fab-inspector",
   "displayName": "Fab Inspector",
   "description": "Develop, debug and run Fab Inspector unit tests for Microsoft Fabric CI/CD items directly within VS Code.",
-  "version": "0.0.17",
+  "version": "0.0.18",
   "publisher": "NatVanG",
   "license": "MIT",
   "engines": {
@@ -33,7 +33,8 @@
     "dist/extension.js",
     "icon.png",
     "README.md",
-    "LICENSE.txt"
+    "LICENSE.txt",
+    "THIRD-PARTY-NOTICES.txt"
   ],
   "main": "./dist/extension.js",
   "icon": "icon.png",
@@ -70,22 +71,6 @@
         "title": "Fab Inspector: Create New Rules File"
       },
       {
-        "command": "fab-inspector.createRulesCatalogTemplate",
-        "title": "Fab Inspector: Create Rules Catalog Template"
-      },
-      {
-        "command": "fab-inspector.runRulesCatalog",
-        "title": "Fab Inspector: Run Rules Catalog"
-      },
-      {
-        "command": "fab-inspector.runRulesCatalogCategory",
-        "title": "Fab Inspector: Run Rules Catalog Category"
-      },
-      {
-        "command": "fab-inspector.runRulesCatalogEntry",
-        "title": "Fab Inspector: Run Rules Catalog Entry"
-      },
-      {
         "command": "fab-inspector.updateCli",
         "title": "Fab Inspector: Update CLI"
       },
@@ -110,37 +95,12 @@
         "fabInspector.cliVersion": {
           "type": "string",
           "default": "latest",
-          "description": "Version of the Fab Inspector CLI to download. Use 'latest' for the most recent release, or specify a version tag like 'v2.4.5'. Default is 'latest'."
+          "description": "Version of the Fab Inspector CLI to download. Use 'latest' for the most recent release, or specify a version tag like 'v4.0.1'. Default is 'latest'."
         },
         "fabInspector.rulesFolderName": {
           "type": "string",
           "default": "fab-inspector-rules",
           "description": "Name of the folder to create for storing Fab Inspector rules. Must be a valid folder name (alphanumeric, hyphens, underscores only)."
-        },
-        "fabInspector.catalogFileName": {
-          "type": "string",
-          "default": "fab-inspector-rules-catalog.json",
-          "description": "Rules catalog file name inside the configured rules folder. Must be a valid .json file name."
-        },
-        "fabInspector.catalogRunner": {
-          "type": "string",
-          "default": "auto",
-          "enum": [
-            "auto",
-            "powershell",
-            "python"
-          ],
-          "description": "Runner used for rules catalog execution. 'auto' prefers PowerShell and falls back to Python."
-        },
-        "fabInspector.catalogDefaultFormat": {
-          "type": "string",
-          "default": "Console",
-          "description": "Default output format passed to Fab Inspector when running a rules catalog."
-        },
-        "fabInspector.catalogContinueOnError": {
-          "type": "boolean",
-          "default": false,
-          "description": "Continue running remaining catalog entries after a failure."
         },
         "fabInspector.targetFolderPath": {
           "type": "string",
@@ -150,7 +110,7 @@
         "fabInspector.skipDotNetCheck": {
           "type": "boolean",
           "default": false,
-          "description": "Skip .NET runtime dependency check and installation. Enable this if you already have .NET 8+ installed but the extension fails to detect it."
+          "description": "Skip .NET runtime dependency checking. Enable this only if the required .NET 10.0 x64 runtime is installed but the extension fails to detect it."
         },
         "fabInspector.cliUserConsent": {
           "type": "boolean",
@@ -204,7 +164,7 @@
     "watch": "tsc -watch -p ./",
     "watch:webpack": "webpack --mode development --devtool eval-source-map --watch",
     "webpack:prod": "webpack --mode production --devtool false",
-    "package": "npm run webpack:prod && vsce package",
+    "package": "vsce package",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src",
     "test": "vscode-test",
