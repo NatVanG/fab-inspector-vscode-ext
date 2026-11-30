@@ -180,7 +180,7 @@
     "@typescript-eslint/parser": "^8.31.1",
     "@vscode/test-cli": "^0.0.11",
     "@vscode/test-electron": "^2.5.2",
-    "@vscode/vsce": "^3.6.0",
+    "@vscode/vsce": "^4.1.1",
     "eslint": "^9.25.1",
     "license-checker": "^25.0.1",
     "ts-loader": "^9.5.2",

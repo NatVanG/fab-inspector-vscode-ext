@@ -7,9 +7,6 @@ on:
         description: Existing release tag to publish
         required: true
         type: string
-    secrets:
-      VSCE_PAT:
-        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -25,6 +22,9 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     concurrency:
       group: marketplace-${{ inputs.tag || github.event.release.tag_name }}
       cancel-in-progress: false
@@ -42,7 +42,7 @@ jobs:
         echo "vsix=fab-inspector-${TAG#v}.vsix" >> "$GITHUB_OUTPUT"
     - uses: actions/checkout@v7
       with:
-        ref: ${{ steps.release.outputs.tag }}
+        ref: ${{ github.workflow_sha }}
     - uses: actions/setup-node@v7
       with:
         node-version: '24'
@@ -56,14 +56,8 @@ jobs:
       run: |
         gh release download "$TAG" --pattern "$VSIX" --dir release-package
         unzip -p "release-package/$VSIX" extension/package.json > packaged-manifest.json
-        node -e "const p=require('./packaged-manifest.json'); const source=require('./package.json'); if (p.name !== 'fab-inspector' || p.publisher !== 'NatVanG' || 'v'+p.version !== process.env.TAG || p.version !== source.version) throw new Error('Release VSIX identity/version does not match the selected tag')"
+        node -e "const p=require('./packaged-manifest.json'); if (p.name !== 'fab-inspector' || p.publisher !== 'NatVanG' || 'v'+p.version !== process.env.TAG) throw new Error('Release VSIX identity/version does not match the selected tag')"
     - name: Publish exact release VSIX
       env:
-        VSCE_PAT: ${{ secrets.VSCE_PAT }}
         VSIX: ${{ steps.release.outputs.vsix }}
-      run: |
-        if [ -z "$VSCE_PAT" ]; then
-          echo "::error::VSCE_PAT secret is not set."
-          exit 1
-        fi
-        npm exec --no -- vsce publish --packagePath "release-package/$VSIX"
+      run: npm exec --no -- vsce publish --oidc --packagePath "release-package/$VSIX"

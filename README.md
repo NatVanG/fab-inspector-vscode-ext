@@ -283,9 +283,23 @@ Use Node.js 24 LTS and `npm ci`. Run `npm test` and `npm run package` to validat
 
 1. Update the version with `npm version <version> --no-git-tag-version` and commit both `package.json` and `package-lock.json`, along with the release changes.
 2. Run **Release Extension** on that commit. It tests on Windows against the minimum supported VS Code version and current stable, packages the extension, tags the source commit, and creates a GitHub pre-release with the VSIX.
-3. The release workflow explicitly calls **Publish to VS Code Marketplace**, which downloads and publishes that exact release VSIX without rebuilding it. Configure the repository's `VSCE_PAT` secret with Marketplace publishing permission.
+3. The release workflow explicitly calls **Publish to VS Code Marketplace**, which downloads and publishes that exact release VSIX without rebuilding it. Publishing uses GitHub OIDC (`vsce publish --oidc`), not a Marketplace PAT.
 
-To retry a failed Marketplace publication, manually run **Publish to VS Code Marketplace** with the existing release tag (for example `v0.0.18`). This workflow never bumps versions or creates a new package. Manually published GitHub releases also trigger it; attach the matching VSIX before publishing the release.
+Before publishing, open publisher **NatVanG** at [Visual Studio Marketplace publisher management](https://marketplace.visualstudio.com/manage) and select **Trusted Publishing**. Configure policies for both workflow entry points:
+
+| Field | Release policy | Direct publish/retry policy |
+| --- | --- | --- |
+| Policy name | `Fab Inspector release` | `Fab Inspector publish` |
+| Repository owner | `NatVanG` | `NatVanG` |
+| Repository | `fab-inspector-vscode-ext` | `fab-inspector-vscode-ext` |
+| Workflow | `release.yml` | `publish.yml` |
+| Environment (optional) | Leave empty | Leave empty |
+
+The release entry point calls the reusable publishing workflow; the direct entry point supports manual retries and release events. Neither job uses a GitHub environment. Both the caller and publishing job grant `id-token: write`. See the [Trusted Publishing setup guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#secure-automated-publishing-to-visual-studio-marketplace).
+
+Commit and push these changes before running the workflows. After the first successful OIDC publication, delete the unused `VSCE_PAT` repository secret and revoke its PAT. For a private repository, run each configured entry point within 48 hours of creating its policy to activate it.
+
+To retry a failed Marketplace publication, manually run **Publish to VS Code Marketplace** from the updated branch with the existing release tag (for example `v0.0.18`). This workflow never bumps versions or creates a new package. It installs lockfile-pinned publishing tools from the workflow commit, so older release tags do not select an older, PAT-only CLI. It verifies the downloaded VSIX's name, publisher, and version against the selected tag. Manually published GitHub releases also trigger it; attach the matching VSIX before publishing the release.
 
 The GitHub release remains marked as a pre-release; Marketplace publication retains the existing normal-channel behavior.
 
