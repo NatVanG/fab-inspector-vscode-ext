@@ -39,6 +39,7 @@ suite('Fab Inspector Extension Test Suite', () => {
 			const commands = await vscode.commands.getCommands(true);
 			
 			assert.ok(commands.includes('fab-inspector.inspect'), 'fab-inspector.inspect command should be registered');
+			assert.ok(commands.includes('fab-inspector.inspectCatalog'), 'fab-inspector.inspectCatalog command should be registered');
 			assert.ok(commands.includes('fab-inspector.inspectWithCurrentRulesFile'), 'fab-inspector.inspectWithCurrentRulesFile command should be registered');
 			assert.ok(commands.includes('fab-inspector.wrapWithLog'), 'fab-inspector.wrapWithLog command should be registered');
 			assert.ok(commands.includes('fab-inspector.unwrapLog'), 'fab-inspector.unwrapLog command should be registered');

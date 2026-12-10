@@ -16,7 +16,8 @@ The repository for Fab Inspector (also known as PBI Inspector V2 - full name cha
 ## 🚀 Features
 
 ### **📋 Commands**
-- **Fab Inspector: Run** - Rules file execution with customizable output formats (Console or HTML)
+- **Fab Inspector: Run catalog** - Prompts for a rules catalog JSON file and executes it with customizable output formats (Console or HTML)
+- **Fab Inspector: Run rules** - Prompts for a rules JSON file and executes it with customizable output formats (Console or HTML)
 - **Fab Inspector: Run Current Rules** - Quick execution of the currently open rules file  
 - **Fab Inspector: Run Selected Rule** - Execute individual rules for quick testing and validation
 - **Fab Inspector: Create New Rules File** - Creates a new rules file with a templated rule to get you started
@@ -60,6 +61,7 @@ The extension requires the .NET 10.0 x64 runtime to execute the Fab Inspector CL
 ### **Workspace Setup**
 - **fab-inspector-rules folder**: Create this folder in your workspace root for rules files. The folder name can be configured in the extension's settings, by default it's set to `fab-inspector-rules`.
 - **JSON Files**: Rules must be valid Fab Inspector Rules JSON files (with `.json` extension) stored at the root of the `fab-inspector-rules` folder.
+- **Rules catalog**: **Rules Catalog Folder Name** (`fabInspector.rulesCatalogFolderName`) defaults to `fab-inspector-catalogs`. Create this folder at the workspace root or configure another folder name, and place catalog JSON files inside it. **Run catalog** prompts for a catalog file and passes that file using `-rulescatalog`. **Run rules**, **Run Current Rules**, and **Run Selected Rule** always use `-rules`, regardless of the catalog setting.
 
 #### **Rules File Format**
 Your JSON rules files should follow the structure defined by the Fab Inspector (PBI Inspector V2) project, see resources below.
@@ -98,14 +100,14 @@ Here is an example repository with sample Microsoft Fabric CI/CD items and rules
 
 ### **1. Command Palette Operations**
 
-#### **Fab Inspector: Run** (Interactive)
-The main inspection command that provides the ability to define output formats.
+#### **Fab Inspector: Run catalog / Run rules** (Interactive)
+Run a specific catalog or rules file with a choice of output formats.
 
 **How to use:**
 1. Open Command Palette (`Ctrl+Shift+P`)
-2. Type and select `Fab Inspector: Run`
+2. Type and select `Fab Inspector: Run catalog` or `Fab Inspector: Run rules`
 3. Follow the interactive prompts:
-   - **Select Rules File**: Choose from available `.json` files in your `fab-inspector-rules` folder
+   - **Enter File Name**: Enter the catalog `.json` file name in your `fab-inspector-catalogs` folder, or the rules `.json` file name in your `fab-inspector-rules` folder, respectively (folder names are configurable).
    - **Select Output Format**: Choose between `console` or `html`. The `console` format logs test results to the "Fab Inspector" extension output channel in VS Code. The `html` option opens a browser page with locally generated HTML test results.
 
 #### **Fab Inspector: Update CLI**
@@ -148,6 +150,9 @@ Execute individual rules for quick testing or rule debugging.
 2. Right-click the selection
 3. Choose `Fab Inspector: Run Selected Rule`
 4. The extension will create a temporary rules file and execute just that rule
+5. CLI output and diagnostics appear only in the **Fab Inspector** Output channel; no result file or text editor is opened.
+
+The command runs the same CLI as a full inspection, so it checks for the required .NET runtime before execution. If **Skip Dot Net Check** is enabled, this check is skipped; the corresponding log message is informational.
 
 #### **Fab Inspector: Log Wrap** (JSON Wrapping)
 Wrap selected JSON fragments with a log node for debugging or enhanced logging.
@@ -206,12 +211,22 @@ This extension exposes the following settings to VS Code:
 | `fabInspector.autoUpdateCli` | boolean | `true` | Automatically check for and download CLI updates |
 | `fabInspector.cliUpdateInterval` | number | `24` | Hours between CLI update checks (when auto-update is enabled) |
 | `fabInspector.cliVersion` | string | `"latest"` | Version of the Fab Inspector CLI to download. Use 'latest' for the most recent release, or specify a version tag like 'v4.0.1' |
+| `fabInspector.rulesFolderName` | string | `"fab-inspector-rules"` | Folder name at the workspace root for rules files. |
+| `fabInspector.rulesCatalogFolderName` | string | `"fab-inspector-catalogs"` | Folder at the workspace root containing catalog JSON files for **Run catalog**. The selected file is passed using `-rulescatalog`. Does not affect rules-file commands. Must be non-empty to run a catalog. |
+
+The `fabInspector.targetFolderPath` setting applies to all run commands:
+
+- Empty: target the current workspace root.
+- A single leading `/`, such as `/examples`: resolve from the folder containing the rule or catalog file being run.
+- Other relative paths, such as `examples`: resolve from the current workspace root.
+- Absolute paths, such as `C:\data` or `\\server\share\data`: use the specified location.
 
 ### **Command Reference**
 
 | Command | ID | Trigger | Context | Description |
 |---------|-----|---------|---------|-------------|
-| `Fab Inspector: Run` | `fab-inspector.inspect` | Command Palette | Any time | Interactive inspection with full options |
+| `Fab Inspector: Run catalog` | `fab-inspector.inspectCatalog` | Command Palette | Any time | Prompt for a catalog file and output format |
+| `Fab Inspector: Run rules` | `fab-inspector.inspect` | Command Palette | Any time | Prompt for a rules file and output format |
 | `Fab Inspector: Run Current Rules` | `fab-inspector.inspectWithCurrentRulesFile` | Right-click | JSON files in rules folder | Quick execution of current rules file |
 | `Fab Inspector: Run Selected Rule` | `fab-inspector.runRule` | Right-click | JSON rule selection | Execute single rule for testing |
 | `Fab Inspector: Log Wrap` | `fab-inspector.wrapWithLog` | Right-click | JSON selection | Wrap JSON fragment with log node |

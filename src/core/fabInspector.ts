@@ -9,28 +9,31 @@ import { ValidationUtils } from '../utils/validationUtils';
 /**
  * Run Fab Inspector with the provided parameters
  */
-export async function runFabInspector(context: vscode.ExtensionContext, fabricItemPath: string, rulesPath: string, formats: string, cleanup?: () => void) {
+export async function runFabInspector(context: vscode.ExtensionContext, fabricItemPath: string, rulesPath: string, formats: string, cleanup?: () => void, isSingleRule: boolean = false, rulesSource: 'rules' | 'catalog' = 'rules') {
     const cleanupOnce = () => {
         const callback = cleanup;
         cleanup = undefined;
         callback?.();
     };
-    // Validate rules file exists (only for non-temporary files)
-    if (!rulesPath.includes('fab-inspector-temp-rule') && !fs.existsSync(rulesPath)) {
-        const rulesDir = path.dirname(rulesPath);
-        const rulesFile = path.basename(rulesPath);
-        const rulesFolderName = ValidationUtils.getConfiguredRulesFolderName();
-
-        if (!fs.existsSync(rulesDir)) {
-            vscode.window.showErrorMessage(`The "${rulesFolderName}" folder was not found in the workspace. Please create this folder at the root of your workspace and add your rules files.`);
-        } else {
-            vscode.window.showErrorMessage(`The rules file "${rulesFile}" was not found in the "${rulesFolderName}" folder.`);
-        }
-        cleanupOnce();
-        return;
-    }
-
     try {
+        const isCatalog = !isSingleRule && rulesSource === 'catalog';
+        // Validate rules file exists (only for non-temporary files)
+        if (!rulesPath.includes('fab-inspector-temp-rule') && !fs.existsSync(rulesPath)) {
+            const rulesDir = path.dirname(rulesPath);
+            const rulesFile = path.basename(rulesPath);
+            const rulesFolderName = isCatalog
+                ? ValidationUtils.getConfiguredRulesCatalogFolderName()
+                : ValidationUtils.getConfiguredRulesFolderName();
+            const fileLabel = isCatalog ? 'rules catalog' : 'rules';
+
+            if (!fs.existsSync(rulesDir)) {
+                vscode.window.showErrorMessage(`The "${rulesFolderName}" folder was not found in the workspace. Please create this folder at the root of your workspace and add your rules files.`);
+            } else {
+                vscode.window.showErrorMessage(`The ${fileLabel} file "${rulesFile}" was not found in the "${rulesFolderName}" folder.`);
+            }
+            cleanupOnce();
+            return;
+        }
         // Ensure CLI is available (download if necessary)
         const executablePath = await ensureCliAvailable(context);
 
@@ -40,7 +43,7 @@ export async function runFabInspector(context: vscode.ExtensionContext, fabricIt
             return;
         }
 
-        await runNativeCommand(executablePath, fabricItemPath, rulesPath, formats, cleanupOnce, false);
+        await runNativeCommand(executablePath, fabricItemPath, rulesPath, formats, cleanupOnce, isSingleRule, rulesSource);
     } catch (error) {
         vscode.window.showErrorMessage(`Failed to run Fab Inspector: ${error}`);
         cleanupOnce();
@@ -51,11 +54,13 @@ export async function runFabInspector(context: vscode.ExtensionContext, fabricIt
 /**
  * Execute the native Fab Inspector command
  */
-export async function runNativeCommand(executablePath: string, fabricItemPath: string, rulesPath: string, formats: string, cleanup?: () => void, isSingleRule: boolean = false) {
+export async function runNativeCommand(executablePath: string, fabricItemPath: string, rulesPath: string, formats: string, cleanup?: () => void, isSingleRule: boolean = false, rulesSource: 'rules' | 'catalog' = 'rules') {
     try {
         // Validate the rules file path while allowing the configured target folder
         // to be outside the workspace when explicitly requested.
-        const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        const workspaceRoot = (vscode.workspace.getWorkspaceFolder(vscode.Uri.file(rulesPath))
+            ?? vscode.workspace.workspaceFolders?.[0])?.uri.fsPath;
+        const isCatalog = !isSingleRule && rulesSource === 'catalog';
         
         // Validate file paths
         const safeFabricItemPath = path.normalize(fabricItemPath);
@@ -63,7 +68,10 @@ export async function runNativeCommand(executablePath: string, fabricItemPath: s
         
         // Validate file extensions
         if (!ValidationUtils.validateFileExtension(safeRulesPath, ['.json'])) {
-            throw new Error('Rules file must have .json extension');
+            throw new Error(`${isCatalog ? 'Rules catalog' : 'Rules'} file must have .json extension`);
+        }
+        if (isCatalog && (!fs.existsSync(safeRulesPath) || !fs.statSync(safeRulesPath).isFile())) {
+            throw new Error(`Rules catalog file does not exist or is not a file: ${safeRulesPath}`);
         }
         
         // Sanitize format string
@@ -71,29 +79,29 @@ export async function runNativeCommand(executablePath: string, fabricItemPath: s
         
         const rulesFileName = path.basename(safeRulesPath);
 
-        // Use singleton output channel for full inspection mode
-        let channel: vscode.OutputChannel | undefined;
+        const channel = getOutputChannel();
+        vscode.window.showInformationMessage(isSingleRule
+            ? 'Running selected Fab Inspector rule...'
+            : `Running Fab Inspector with ${isCatalog ? 'rules catalog' : 'rules file'} "${rulesFileName}"...`);
         if (!isSingleRule) {
-            vscode.window.showInformationMessage(`Running Fab Inspector with rules file "${rulesFileName}"...`);
-            channel = getOutputChannel();
             channel.clear();
-            channel.show();
-            channel.appendLine('Starting Fab Inspector...');
-            const extIndex = executablePath.indexOf('extensions');
-            if (extIndex !== -1) {
-                channel.appendLine(`Executable: ${executablePath.substring(extIndex)}`);
-            }
-            channel.appendLine(`Fabric Item Path: ${safeFabricItemPath}`);
-            channel.appendLine(`Rules File: ${safeRulesPath}`);
-            channel.appendLine(`Formats: ${safeFormats}`);
-            channel.appendLine('');
         }
+        channel.show();
+        channel.appendLine(isSingleRule ? 'Starting selected Fab Inspector rule...' : 'Starting Fab Inspector...');
+        const extIndex = executablePath.indexOf('extensions');
+        if (extIndex !== -1) {
+            channel.appendLine(`Executable: ${executablePath.substring(extIndex)}`);
+        }
+        channel.appendLine(`Fabric Item Path: ${safeFabricItemPath}`);
+        channel.appendLine(`${isCatalog ? 'Rules Catalog' : 'Rules File'}: ${safeRulesPath}`);
+        channel.appendLine(`Formats: ${safeFormats}`);
+        channel.appendLine('');
 
         // Build command arguments with validated inputs
         // TODO: add interactive/azurecli authmethod here if needed, e.g. the user would invoke a "run (authenticated) command"
         const args = [
             '-fabricitem', safeFabricItemPath,
-            '-rules', safeRulesPath,
+            isCatalog ? '-rulescatalog' : '-rules', safeRulesPath,
             '-formats', safeFormats
         ];
 
@@ -197,16 +205,6 @@ export async function runNativeCommand(executablePath: string, fabricItemPath: s
                     channel.appendLine('\nFab Inspector completed successfully.');
                 }
 
-                // Show output in a new document for single rule with console output
-                if (isSingleRule && stdout && formats.includes('console')) {
-                    vscode.workspace.openTextDocument({
-                        content: stdout,
-                        language: 'plaintext'
-                    }).then(doc => {
-                        vscode.window.showTextDocument(doc);
-                    });
-                }
-                
                 cleanupAndResolve();
             } else {
                 // Error
