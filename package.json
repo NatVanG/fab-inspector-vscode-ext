@@ -110,7 +110,7 @@
         "fabInspector.skipDotNetCheck": {
           "type": "boolean",
           "default": false,
-          "description": "Skip .NET runtime dependency checking. Enable this only if the required .NET 10.0 x64 runtime is installed but the extension fails to detect it."
+          "description": "Skip .NET runtime dependency checking. Enable this only if the required .NET 10.0 runtime matching the CLI architecture (x64 or ARM64) is installed but the extension fails to detect it."
         },
         "fabInspector.cliUserConsent": {
           "type": "boolean",

@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { cliDownloadedEvent } from '../utils/fileUtils';
+import { getCliPlatform } from '../core/cliPlatform';
 
 function isMcpAutoStartEnabled(): boolean {
     const config = vscode.workspace.getConfiguration('chat.mcp');
@@ -25,8 +26,6 @@ export function registerMcpServer(context: vscode.ExtensionContext): vscode.Disp
     const didChangeEmitter = new vscode.EventEmitter<void>();
     disposables.push(didChangeEmitter);
 
-    const binPath = path.join(context.extensionPath, 'bin', 'fab-inspector.exe');
-
     const provider = vscode.lm.registerMcpServerDefinitionProvider('fabInspectorMcpProvider', {
         onDidChangeMcpServerDefinitions: didChangeEmitter.event,
 
@@ -38,6 +37,11 @@ export function registerMcpServer(context: vscode.ExtensionContext): vscode.Disp
                 return [];
             }
 
+            const platform = getCliPlatform();
+            if (!platform) {
+                return [];
+            }
+            const binPath = path.join(context.extensionPath, 'bin', platform.executableName);
             if (!fs.existsSync(binPath)) {
                 return [];
             }

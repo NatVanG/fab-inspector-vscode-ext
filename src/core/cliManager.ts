@@ -7,11 +7,11 @@ import * as cp from 'child_process';
 import { getOutputChannel } from '../utils/outputChannel';
 import { ValidationUtils } from '../utils/validationUtils';
 import { cliDownloadedEvent } from '../utils/fileUtils';
+import { CliPlatform, getCliPlatform } from './cliPlatform';
 
 export class CliManager {
     private readonly extensionPath: string;
     private readonly cliDirectory: string;
-    private readonly cliExecutable: string;
     private readonly maxRetries: number = 3;
     private readonly cacheValidityHours: number = 24;
     private downloadPromise: Promise<void> | undefined;
@@ -19,7 +19,18 @@ export class CliManager {
     constructor(extensionPath: string) {
         this.extensionPath = extensionPath;
         this.cliDirectory = path.join(extensionPath, 'bin');
-        this.cliExecutable = path.join(this.cliDirectory, 'fab-inspector.exe');
+    }
+
+    private get platform(): CliPlatform {
+        const platform = getCliPlatform();
+        if (!platform) {
+            throw new Error(`Fab Inspector CLI does not support ${os.platform()}/${os.arch()}. Supported platforms: Windows x64, Linux x64, macOS x64 and ARM64.`);
+        }
+        return platform;
+    }
+
+    private get cliExecutable(): string {
+        return path.join(this.cliDirectory, this.platform.executableName);
     }
 
     /**
@@ -55,16 +66,18 @@ export class CliManager {
 
         // Validate version to prevent URL manipulation
         const safeVersion = ValidationUtils.validateCliVersion(version);
+        const assetName = `${this.platform.runtimeId}-FabInspCLI.zip`;
 
         if (safeVersion === 'latest') {
-            return 'https://github.com/NatVanG/fab-inspector/releases/latest/download/win-x64-FabInspCLI.zip';
+            return `https://github.com/NatVanG/fab-inspector/releases/latest/download/${assetName}`;
         }
         else {
-            return `https://github.com/NatVanG/fab-inspector/releases/download/${safeVersion}/win-x64-FabInspCLI.zip`;
+            return `https://github.com/NatVanG/fab-inspector/releases/download/${safeVersion}/${assetName}`;
         }
     }
 
     private async ensureDotNetRuntime(): Promise<void> {
+        const { architecture } = this.platform;
         const config = vscode.workspace.getConfiguration('fabInspector');
         if (config.get<boolean>('skipDotNetCheck', false)) {
             this.log('Skipping .NET runtime check (disabled by user configuration)');
@@ -77,7 +90,7 @@ export class CliManager {
         }
 
         const selection = await vscode.window.showInformationMessage(
-            'Please install the .NET 10.0 runtime (x64) required by Fab Inspector CLI.',
+            `Please install the .NET 10.0 runtime (${architecture}) required by Fab Inspector CLI.`,
             'Download .NET 10',
             'Skip .NET checks in settings',
             'Continue Anyway'
@@ -88,7 +101,7 @@ export class CliManager {
             await vscode.commands.executeCommand('workbench.action.openSettings', 'fabInspector');
         }
         if (selection !== 'Continue Anyway') {
-            throw new Error('Cannot proceed without the .NET 10.0 runtime. Install the x64 runtime and retry.');
+            throw new Error(`Cannot proceed without the .NET 10.0 runtime. Install the ${architecture} runtime and retry.`);
         }
     }
 
@@ -96,11 +109,12 @@ export class CliManager {
      * Match the required major: .NET does not roll forward across majors by default.
      */
     private async checkExistingDotNet(): Promise<string | null> {
+        const { architecture } = this.platform;
         const errorMessage = '.NET 10.0 runtime is not available or failed to start.';
         return new Promise((resolve) => {
             let dotnetProcess: cp.ChildProcess | null = null;
             try {
-                dotnetProcess = cp.spawn('dotnet', ['--list-runtimes', '--arch', 'x64'], {
+                dotnetProcess = cp.spawn('dotnet', ['--list-runtimes', '--arch', architecture], {
                     windowsHide: true
                 });
             } catch (error) {
@@ -156,11 +170,6 @@ export class CliManager {
      * Ensures the CLI is available, downloading it if necessary
      */
     public async ensureCliAvailable(): Promise<string> {
-        // Check if we're on Windows
-        if (os.platform() !== 'win32') {
-            throw new Error('Fab Inspector CLI is currently only supported on Windows');
-        }
-
         await this.ensureDotNetRuntime();
 
         // Check if CLI already exists and is valid
@@ -182,6 +191,7 @@ export class CliManager {
             if (!fs.existsSync(this.cliExecutable)) {
                 return false;
             }
+            fs.accessSync(this.cliExecutable, this.platform.runtimeId === 'win-x64' ? fs.constants.R_OK : fs.constants.X_OK);
 
             // Check if Files folder exists (required dependency)
             const filesFolder = path.join(this.cliDirectory, 'Files');
@@ -220,6 +230,8 @@ export class CliManager {
      * Downloads and extracts the CLI
      */
     private async downloadCli(): Promise<void> {
+        // Reject unsupported hosts before prompting for consent or retrying downloads.
+        this.platform;
         if (!this.downloadPromise) {
             this.downloadPromise = this.downloadCliWithProgress().finally(() => {
                 this.downloadPromise = undefined;
@@ -275,15 +287,19 @@ export class CliManager {
 
                     progress.report({ increment: 50, message: "Extracting..." });
 
-                    // Extract ZIP using require with error handling
                     await this.extractZip(zipPath, stagedBin);
 
                     progress.report({ increment: 30, message: "Validating..." });
 
                     // Verify extraction was successful
-                    if (!fs.statSync(path.join(stagedBin, 'fab-inspector.exe')).isFile()
+                    const stagedExecutable = path.join(stagedBin, this.platform.executableName);
+                    if (!fs.statSync(stagedExecutable).isFile()
                         || !fs.statSync(path.join(stagedBin, 'Files')).isDirectory()) {
                         throw new Error('CLI executable or required Files directory missing after extraction');
+                    }
+                    if (this.platform.runtimeId !== 'win-x64') {
+                        fs.chmodSync(stagedExecutable, 0o755);
+                        fs.accessSync(stagedExecutable, fs.constants.X_OK);
                     }
 
                     // Clean up ZIP file
@@ -501,28 +517,35 @@ export class CliManager {
         return info;
     }
 
-    // Extract ZIP using PowerShell
     private async extractZip(zipPath: string, extractPath: string): Promise<void> {
+        const { runtimeId } = this.platform;
         return new Promise((resolve, reject) => {
             // Create a temporary extraction directory
             const tempExtractPath = path.join(extractPath, 'temp-extract');
 
-            // PowerShell command to extract ZIP
-            const powershellCommand = `powershell -Command "Expand-Archive -Path '${zipPath}' -DestinationPath '${tempExtractPath}' -Force"`;
+            const isWindows = runtimeId === 'win-x64';
+            const tool = isWindows ? 'powershell' : 'unzip';
+            // PowerShell literals escape apostrophes by doubling them; execFile avoids a shell.
+            const args = isWindows
+                ? ['-NoProfile', '-NonInteractive', '-Command',
+                    `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${tempExtractPath.replace(/'/g, "''")}' -Force`]
+                : ['-q', '-o', zipPath, '-d', tempExtractPath];
 
-            cp.exec(powershellCommand, { windowsHide: true }, async (error, stdout, stderr) => {
+            cp.execFile(tool, args, { windowsHide: true }, async (error) => {
                 if (error) {
-                    this.logError(`PowerShell extraction failed: ${error.message}`);
-                    reject(new Error(`ZIP extraction failed: ${error.message}`));
+                    const guidance = error.code === 'ENOENT'
+                        ? ` Install ${tool} and ensure it is available on PATH, then retry "Fab Inspector: Update CLI".`
+                        : '';
+                    this.logError(`${tool} extraction failed: ${error.message}${guidance}`);
+                    reject(new Error(`ZIP extraction failed: ${error.message}${guidance}`, { cause: error }));
                     return;
                 }
 
                 try {
-                    // Move files from win-x64/FabInspCLI/ to bin root, preserving structure
-                    const sourcePath = path.join(tempExtractPath, 'win-x64', 'FabInspCLI');
+                    const sourcePath = path.join(tempExtractPath, runtimeId, 'FabInspCLI');
 
                     if (!fs.existsSync(sourcePath)) {
-                        throw new Error('Expected win-x64/FabInspCLI folder not found in extracted content');
+                        throw new Error(`Expected ${runtimeId}/FabInspCLI folder not found in extracted content`);
                     }
 
                     // Read all items in the CLI folder

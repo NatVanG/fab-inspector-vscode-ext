@@ -3,15 +3,15 @@
 
 # Fab Inspector for VS Code (Preview)
 
-A Visual Studio Code extension that provides a seamless integration with the [Fab Inspector](https://github.com/NatVanG/PBI-InspectorV2) CLI executable, enabling developers to analyze and inspect Microsoft Fabric CI/CD items with Fab Inspector rules directly from their VS Code workspace.
+A Visual Studio Code extension that provides a seamless integration with the [Fab Inspector](https://github.com/NatVanG/fab-inspector) CLI executable, enabling developers to analyze and inspect Microsoft Fabric CI/CD items with Fab Inspector rules directly from their VS Code workspace.
 
 > **✏️ NOTE** This is a community project that is not supported by Microsoft.
 
 The repository for this extension can be found at https://github.com/NatVanG/fab-inspector-vscode-ext.
 
-The repository for Fab Inspector (also known as PBI Inspector V2 - full name change pending) can be found at https://github.com/NatVanG/PBI-InspectorV2.
+The repository for Fab Inspector can be found at https://github.com/NatVanG/fab-inspector.
 
-> **⚠️ Platform Support**: This extension currently supports **Windows only** and requires the .NET 10.0 x64 runtime.
+> **⚠️ Platform Support**: Supports **Windows x64, Linux x64, and macOS x64/ARM64**. Requires the .NET 10.0 runtime matching the CLI architecture.
 
 ## 🚀 Features
 
@@ -37,23 +37,25 @@ The entension can be installed from the Visual Studio Marketplace at https://mar
 ## 📋 Requirements
 
 ### **Platform Requirements**
-- **Operating System**: Windows (64-bit)
-- **.NET Runtime**: .NET 10.0 (x64) must be installed
+- **Operating System/CPU**: Windows x64, Linux x64, or macOS x64 (Intel) / ARM64 (Apple Silicon)
+- **.NET Runtime**: .NET 10.0 matching the CLI architecture (x64 or ARM64) must be installed
+- **ZIP Extraction**: PowerShell on Windows; `unzip` on Linux/macOS, available on `PATH`
 - **Visual Studio Code**: Version 1.102.0 or higher
 - **Internet Connection**: Required for Fab Inspector CLI downloads. 
 
 ### **Installing .NET 10**
-The extension requires the .NET 10.0 x64 runtime to execute the Fab Inspector CLI. .NET 8 and 9 do not satisfy this requirement; installing only a newer major runtime also does not replace .NET 10.
+The extension requires the .NET 10.0 runtime to execute the Fab Inspector CLI: x64 on Windows, Linux, and Intel macOS; ARM64 on Apple Silicon when using ARM64 VS Code. Platform selection follows the VS Code extension host, including remote hosts, not the desktop UI. .NET 8 and 9 do not satisfy this requirement; installing only a newer major runtime also does not replace .NET 10.
 
 1. **Dependency check**: The extension checks for a local .NET 10.0 runtime and provides a download link if it cannot find one. Closing the prompt or opening the download/settings page stops the inspection; retry after installing the runtime. Only disable this check if the required runtime is installed but cannot be detected.
-2. **Download .NET 10 runtime**: Visit https://dotnet.microsoft.com/en-us/download/dotnet/10.0 and select the Windows x64 .NET Runtime.
-3. **Install**: Run the installer and follow the setup instructions
+2. **Download .NET 10 runtime**: Visit https://dotnet.microsoft.com/en-us/download/dotnet/10.0 and select the .NET Runtime for your extension host's OS and architecture.
+3. **Install**: Follow the installer or package-manager instructions for your platform, then restart VS Code.
 
 ### **Fab Inspector CLI**
-- **Automatic Download**: The Fab Inspector CLI is automatically downloaded when first needed from the "CLI" releases published to https://github.com/NatVanG/PBI-InspectorV2/releases.
+- **Automatic Download**: The Fab Inspector CLI is automatically downloaded when first needed from the "CLI" releases published to https://github.com/NatVanG/fab-inspector/releases. The extension selects `win-x64-FabInspCLI.zip`, `linux-x64-FabInspCLI.zip`, `osx-x64-FabInspCLI.zip`, or `osx-arm64-FabInspCLI.zip` to match its host.
 - **Version Management**: Settings allow for configurable CLI version selection (latest or specific versions)
 - **Update Management**: Settings allow for optional auto-updates of the CLI (enabled by default) with configurable cache expiry intervals
 - **Safe Updates**: Downloads are extracted and validated in a separate staging directory before replacing the installed CLI. Failed downloads leave the existing installation untouched; a failed replacement attempts to restore it. Stop the Fab Inspector MCP server and any running inspections before updating.
+- **Native Execution**: Inspections and the MCP server use the same platform-specific binary. Linux/macOS executable permissions are set during installation. Unsupported OS/CPU combinations are rejected without downloading a different architecture; older pinned releases must include the matching platform artifact.
 
 > **💡 Note**: Enabling auto-update is recommended to get the latest Fab Inspector CLI fixes and performance improvements.
 
@@ -224,8 +226,8 @@ This extension exposes the following settings to VS Code:
 ### **Common Issues**
 
 #### **".NET 10.0 runtime not installed"**
-- Install the Windows x64 [.NET 10 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), then restart VS Code and retry.
-- Run `dotnet --list-runtimes --arch x64` and check for `Microsoft.NETCore.App 10.0.x`. Having only .NET 8, 9, another major version, or an x86 runtime is not sufficient.
+- Install the [.NET 10 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) for your extension host's OS and CPU architecture, then restart VS Code and retry.
+- Run `dotnet --list-runtimes --arch x64` (or `--arch arm64` for ARM64 macOS) and check for `Microsoft.NETCore.App 10.0.x`. Having only .NET 8, 9, another major version, or a runtime for the wrong architecture is not sufficient.
 
 #### **"No rules files found"**
 - ✅ Ensure `fab-inspector-rules` folder exists in workspace root
@@ -243,9 +245,17 @@ This extension exposes the following settings to VS Code:
 
 #### **"CLI download failed"**
 - ✅ Check internet connection
-- ✅ Verify Windows firewall/antivirus isn't blocking downloads
+- ✅ Verify your firewall/antivirus isn't blocking downloads
 - ✅ Try manually updating CLI using `Fab Inspector: Update CLI` command
 - ✅ Check VS Code output panel for detailed error messages
+
+#### **"ZIP extraction failed"**
+- Ensure PowerShell (Windows) or `unzip` (Linux/macOS) is installed and available on `PATH`. On Debian/Ubuntu, install it with `sudo apt install unzip`; on other platforms use your system's package manager.
+- Check that the selected CLI release includes the matching `<runtime>-FabInspCLI.zip` artifact. The extension does not switch versions or CPU architectures when an asset is missing.
+
+#### **"Fab Inspector CLI does not support ..."**
+- Supported extension hosts are Windows x64, Linux x64, and macOS x64/ARM64. Windows ARM64, Linux ARM64, and 32-bit hosts currently have no matching published CLI release.
+- With Remote SSH, containers, or WSL, the remote extension host determines the required platform and runtime.
 
 #### **"EBUSY: resource busy or locked" when updating the CLI**
 Windows cannot replace the CLI executable while it is running, including when it is being used as the Fab Inspector MCP server.
@@ -272,14 +282,16 @@ If the server automatically restarts before the update completes, temporarily di
 ## 🔄 Known Issues and Limitations
 
 ### **Current Limitations**
-- **Platform Support**: Windows 64-bit only.
-- **CLI Dependency**: Requires internet connection for initial CLI download and the .NET 10.0 x64 runtime.
+- **Platform Support**: Limited to Windows x64, Linux x64, and macOS x64/ARM64 CLI releases; no emulation fallback.
+- **CLI Dependency**: Requires internet connection for initial CLI download, the matching .NET 10.0 runtime, and PowerShell (Windows) or `unzip` (Linux/macOS).
 - **JSON Rules Only**: Rules files must be valid JSON (JSONC/comments not supported)
 ---
 
 ## Building and Releasing
 
 Use Node.js 24 LTS and `npm ci`. Run `npm test` and `npm run package` to validate and package the extension. Packaging builds the production bundle automatically. CI uses the lockfile-installed `vsce`, not a globally installed latest version.
+
+Build checks run on Windows, Linux, and macOS (Intel and Apple Silicon). Linux GUI tests use `xvfb-run -a npm test`.
 
 1. Update the version with `npm version <version> --no-git-tag-version` and commit both `package.json` and `package-lock.json`, along with the release changes.
 2. Run **Release Extension** on that commit. It tests on Windows against the minimum supported VS Code version and current stable, packages the extension, tags the source commit, and creates a GitHub pre-release with the VSIX.

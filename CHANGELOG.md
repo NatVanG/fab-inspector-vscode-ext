@@ -6,6 +6,8 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+- Support native Fab Inspector CLI downloads and MCP execution on Windows x64, Linux x64, and macOS x64/ARM64, with matching .NET runtime checks and Unix executable permissions.
+- Add macOS Intel and Apple Silicon build checks alongside Windows and Linux.
 
 ## [0.0.19] - 2026-11-30
 

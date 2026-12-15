@@ -9,7 +9,17 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: fab-inspector-extension
+          - os: macos-15-intel
+            artifact: fab-inspector-extension-macos-x64
+          - os: macos-15
+            artifact: fab-inspector-extension-macos-arm64
+    runs-on: ${{ matrix.os }}
 
     steps:
     - name: Checkout code
@@ -41,6 +51,10 @@ jobs:
         xvfb-run -a npm test
       if: runner.os == 'Linux'
 
+    - name: Run tests (macOS)
+      run: npm test
+      if: runner.os == 'macOS'
+
     - name: Package extension
       run: npm run package -- --out fab-inspector-${{ github.run_id }}.vsix
 
@@ -50,7 +64,7 @@ jobs:
     - name: Upload VSIX artifact
       uses: actions/upload-artifact@v7
       with:
-        name: fab-inspector-extension
+        name: ${{ matrix.artifact }}
         path: fab-inspector-${{ github.run_id }}.vsix
         retention-days: 30
         if-no-files-found: error
