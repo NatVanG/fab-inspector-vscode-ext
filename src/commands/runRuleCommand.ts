@@ -105,7 +105,7 @@ export function registerRunRuleCommand(context: vscode.ExtensionContext, outputC
                         outputChannel.appendLine(`Failed to cleanup temporary file: ${cleanupError}`);
                     }
                 }
-            });
+            }, true);
 
         } catch (error) {
             vscode.window.showErrorMessage(`Error running rule: ${error}`);

@@ -286,10 +286,11 @@ suite('ValidationUtils Tests', () => {
             assert.strictEqual(result, path.normalize(tempWorkspaceDir));
         });
 
-        test('should resolve relative folder path from the rules file directory', () => {
+        test('should resolve relative folder path from the workspace root', () => {
             const rulesFilePath = path.join(tempWorkspaceDir, 'fab-inspector-rules', 'nested', 'rules.json');
-            const expectedFolder = path.join(tempWorkspaceDir, 'fab-inspector-rules', 'nested', 'examples');
+            const expectedFolder = path.join(tempWorkspaceDir, 'examples');
             fs.mkdirSync(expectedFolder, { recursive: true });
+            fs.mkdirSync(path.dirname(rulesFilePath), { recursive: true });
             fs.writeFileSync(rulesFilePath, '{}');
             setTargetFolderPath('examples');
 
@@ -310,16 +311,41 @@ suite('ValidationUtils Tests', () => {
             assert.strictEqual(result, path.normalize(expectedFolder));
         });
 
-        // test('should reject missing configured folders', () => {
-        //     const rulesFilePath = path.join(tempWorkspaceDir, 'fab-inspector-rules', 'rules.json');
-        //     fs.mkdirSync(path.dirname(rulesFilePath), { recursive: true });
-        //     fs.writeFileSync(rulesFilePath, '{}');
-        //     setTargetFolderPath('missing-folder');
+        test('should resolve leading slash paths from the catalog file directory', () => {
+            const catalogFilePath = path.join(tempWorkspaceDir, 'catalogs', 'nested', 'catalog.json');
+            const expectedFolder = path.join(path.dirname(catalogFilePath), 'examples');
+            fs.mkdirSync(expectedFolder, { recursive: true });
+            setTargetFolderPath('/examples');
 
-        //     assert.throws(() => {
-        //         ValidationUtils.resolveTargetFolderPath(tempWorkspaceDir, rulesFilePath);
-        //     }, /Configured target folder does not exist or is not a directory/);
-        // });
+            assert.strictEqual(
+                ValidationUtils.resolveTargetFolderPath(tempWorkspaceDir, catalogFilePath),
+                path.normalize(expectedFolder)
+            );
+        });
+
+        test('should preserve absolute Windows folder paths', function () {
+            if (process.platform !== 'win32') {
+                this.skip();
+            }
+            const workspaceRoot = path.join(tempWorkspaceDir, 'workspace');
+            const expectedFolder = path.join(tempWorkspaceDir, 'external');
+            fs.mkdirSync(expectedFolder);
+            setTargetFolderPath(expectedFolder);
+
+            assert.strictEqual(
+                ValidationUtils.resolveTargetFolderPath(workspaceRoot, path.join(workspaceRoot, 'rules.json')),
+                path.normalize(expectedFolder)
+            );
+        });
+
+        test('should reject missing configured folders', () => {
+            const rulesFilePath = path.join(tempWorkspaceDir, 'fab-inspector-rules', 'rules.json');
+            setTargetFolderPath('missing-folder');
+
+            assert.throws(() => {
+                ValidationUtils.resolveTargetFolderPath(tempWorkspaceDir, rulesFilePath);
+            }, /Configured target folder does not exist or is not a directory/);
+        });
     });
 
     suite('Edge Cases and Security Tests', () => {

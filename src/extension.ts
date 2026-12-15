@@ -2,7 +2,7 @@
 // Import the module and reference it with the alias vscode in your code below
 import * as vscode from 'vscode';
 import { cleanupExistingTempFiles, deactivateCleanup } from './utils/fileUtils';
-import { registerInspectCommand } from './commands/inspectCommand';
+import { registerInspectCommand, registerInspectCatalogCommand } from './commands/inspectCommand';
 import { registerInspectWithCurrentRulesFileCommand } from './commands/inspectWithCurrentRulesFileCommand';
 import { registerWrapWithLogCommand, registerUnwrapLogCommand, registerCreateNewRulesFileCommand } from './commands/jsonCommands';
 import { registerRunRuleCommand } from './commands/runRuleCommand';
@@ -30,6 +30,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     // Register all commands
     const runFabInspectorCommand = registerInspectCommand(context);
+    const runCatalogCommand = registerInspectCatalogCommand(context);
     const inspectWithCurrentRulesFileCommand = registerInspectWithCurrentRulesFileCommand(context);
     const wrapWithLogCommand = registerWrapWithLogCommand();
     const unwrapLogCommand = registerUnwrapLogCommand();
@@ -42,6 +43,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     context.subscriptions.push(
         runFabInspectorCommand, 
+        runCatalogCommand,
         inspectWithCurrentRulesFileCommand, 
         wrapWithLogCommand, 
         unwrapLogCommand, 

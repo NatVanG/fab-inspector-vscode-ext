@@ -48,7 +48,11 @@
     "commands": [
       {
         "command": "fab-inspector.inspect",
-        "title": "Fab Inspector: Run"
+        "title": "Fab Inspector: Run rules"
+      },
+      {
+        "command": "fab-inspector.inspectCatalog",
+        "title": "Fab Inspector: Run catalog"
       },
       {
         "command": "fab-inspector.inspectWithCurrentRulesFile",
@@ -102,10 +106,15 @@
           "default": "fab-inspector-rules",
           "description": "Name of the folder to create for storing Fab Inspector rules. Must be a valid folder name (alphanumeric, hyphens, underscores only)."
         },
+        "fabInspector.rulesCatalogFolderName": {
+          "type": "string",
+          "default": "fab-inspector-catalogs",
+          "description": "Name of the folder at the workspace root containing rules catalog JSON files. Run catalog prompts for a file in this folder and uses -rulescatalog. Run rules, Run Current Rules, and Run Selected Rule always use -rules."
+        },
         "fabInspector.targetFolderPath": {
           "type": "string",
           "default": "",
-          "description": "Folder path to run rules against. Leave empty to use the root of the current workspace. Absolute paths are used as-is. Relative paths, including values like '/examples', are resolved from the current rules file location."
+          "description": "Folder path to run rules against. Leave empty to use the root of the current workspace. A leading '/' (e.g., '/examples') resolves relative to the rule or catalog file being run. Other relative paths (e.g., 'examples') resolve from the current workspace root. Absolute paths (e.g., 'C:\\data' or '\\\\server\\share\\data') are also supported."
         },
         "fabInspector.skipDotNetCheck": {
           "type": "boolean",

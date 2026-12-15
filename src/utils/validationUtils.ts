@@ -160,7 +160,7 @@ export class ValidationUtils {
     }
 
     /**
-     * Resolves the effective target folder for a rules file.
+     * Resolves the effective target folder for a rules or catalog file.
      */
     static resolveTargetFolderPath(workspaceRoot: string, rulesFilePath: string): string {
         const configuredPath = this.getConfiguredTargetFolderPath();
@@ -169,9 +169,9 @@ export class ValidationUtils {
             return path.normalize(workspaceRoot);
         }
 
-        const resolvedPath = this.isRulesRelativePath(configuredPath)
-            ? path.resolve(path.dirname(rulesFilePath), configuredPath.replace(/^[\\/]+/, ''))
-            : path.resolve(configuredPath);
+        const resolvedPath = /^\/(?!\/)/.test(configuredPath)
+            ? path.resolve(path.dirname(rulesFilePath), configuredPath.slice(1))
+            : path.resolve(workspaceRoot, configuredPath);
 
         if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isDirectory()) {
             throw new Error(`Configured target folder does not exist or is not a directory: ${configuredPath}`);
@@ -180,12 +180,13 @@ export class ValidationUtils {
         return path.normalize(resolvedPath);
     }
 
-    private static isRulesRelativePath(targetFolderPath: string): boolean {
-        if (/^[\\/](?![\\/])/.test(targetFolderPath) && !/^[a-zA-Z]:[\\/]/.test(targetFolderPath)) {
-            return true;
-        }
-
-        return !path.isAbsolute(targetFolderPath);
+    /**
+     * Gets the optional catalog folder name, rejecting invalid configuration.
+     */
+    static getConfiguredRulesCatalogFolderName(): string {
+        const configuredName = vscode.workspace.getConfiguration('fabInspector')
+            .get<string>('rulesCatalogFolderName', 'fab-inspector-catalogs').trim();
+        return configuredName ? this.validateFolderName(configuredName) : '';
     }
 
     /**
