@@ -64,37 +64,35 @@ The extension requires the .NET 10.0 runtime to execute the Fab Inspector CLI: x
 - **JSON Files**: Rules must be valid Fab Inspector Rules JSON files (with `.json` extension) stored at the root of the `fab-inspector-rules` folder.
 
 #### **Rules File Format**
-Your JSON rules files should follow the structure defined by the Fab Inspector (PBI Inspector V2) project, see resources below.
+Your JSON rules files should follow the structure defined by the Fab Inspector project, see resources below.
 
 **📚 Rule Creation Resources:**
-- **Main Repository**: [PBI Inspector V2](https://github.com/NatVanG/PBI-InspectorV2) - Official Fab Inspector CLI repository
-- **Documentation Wiki**: [PBI Inspector V2 Wiki](https://github.com/NatVanG/PBI-InspectorV2/wiki) - Rule creation guide.
+- **Main Repository**: [Fab Inspector](https://github.com/NatVanG/PBI-InspectorV2) - Official Fab Inspector CLI repository
+- **Documentation Wiki**: [Fab Inspector Wiki](https://github.com/NatVanG/PBI-InspectorV2/wiki) - Rule creation guide.
 
 **Example workspace folder:**
 
-Here is an example VS Code workspace folder. Note that, by default, a `fab-inspector-rules` folder must be present at the root of the workspace. In turm, the Fab Inspector rules file(s) must present at the root of the `fab-inspector-rules` folder. The default `fab-inspector-rules` folder can be renamed via the extension's settings.
+Here is an example VS Code workspace folder. Note that, by default, a `fab-inspector-rules` folder must be present at the root of the workspace. The Fab Inspector rules file(s) must be present at the root of the `fab-inspector-rules` folder. The default `fab-inspector-rules` folder can be renamed via the extension's settings.
 
 ```
-📁 workspace/
+📁 fab-inspector-cicd-example/
 ├── 📁 fab-inspector-rules/
-│   ├── report-rules.json
-│   ├── advanced-rules.json
-│   └── custom-validations.json
-├── 📁 fabric-items/
-│   ├── 📁 MyReport.Report/
-│   │   ├── ...
-│   │   └── .platform
-│   ├── 📁 SalesDataset.SemanticModel/
-│   │   ├── ...
-│   │   └── .platform
-│   └── 📁 ETLPipeline.DataPipeline/
-│   │   ├── ...
-│   │   └── .platform
+│   └── sample-report-rules.json
+├── 📁 fab-inspector-catalogs/
+│   └── sample-catalog.json
+├── 📁 src/
+│   └── 📁 payer-provider-healthcare/
+│       ├── 📁 00_Start_Here/
+│       │   └── 📁 HealthcareAnalyticsDashboard.Report/
+│       │       ├── ...
+│       │       └── .platform
+│       ├── 📁 01_Data_Generation/
+│       └── 📁 02_Medallion_Pipeline/
 ```
 
 **Sample repository:**
 
-Here is an example repository with sample Microsoft Fabric CI/CD items and rules to get you started with the Fab Inspector VS Code extension: https://github.com/NatVanG/fab-inspector-cicd-example.
+The [fab-inspector-cicd-example repository](https://github.com/NatVanG/fab-inspector-cicd-example) contains sample Microsoft Fabric CI/CD items, rules, and catalogs to get you started with the Fab Inspector VS Code extension.
 
 ## 📖 Extension Usage Guide
 
